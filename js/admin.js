@@ -32,7 +32,7 @@ async function inicio() {
   await agenda();
 }
 const marcar = t => { for (const b of barra.children) b.setAttribute('aria-pressed', String(b.dataset.t === t)); };
-const enPestana = t => barra.querySelector(`[data-t="${t}"]`).getAttribute('aria-pressed') === 'true';
+const enPestana = t => barra?.isConnected && barra.querySelector(`[data-t="${t}"]`).getAttribute('aria-pressed') === 'true';
 const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con-pestanas'); };
 
 const verInformes = () => { marcar('Informes'); return informes(METODOS, () => enPestana('Informes')); };
