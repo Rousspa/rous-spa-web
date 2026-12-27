@@ -1,7 +1,7 @@
-import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez } from './comun.js';
+import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez, descargarEvento } from './comun.js';
 
 let clienta, ajustes, servicios, tiempos, hasta, esAdmin, atencion;
-const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida' };
+const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
 const minutosDe = s => tiempos.get(s.id) ?? s.minutos_base;
 
 async function inicio(user) {
@@ -69,6 +69,8 @@ async function portada() {
         h('strong', { className: 'cita-hora' }, c.servicios.nombre),
         h('span', { className: `insignia ${claseEstado[c.estado] || ''}` }, estados[c.estado])),
       h('span', { className: 'cita-detalle' }, fecha(c)),
+      h('button', { onclick: () => descargarEvento({ id: c.id, inicia: c.inicia, termina: c.termina,
+        titulo: `Rous Spa: ${c.servicios.nombre}` }) }, 'Guardar en mi calendario'),
       puedeCambiar(c)
         ? h('div', { className: 'fila' },
             h('button', { className: 'crece', onclick: () => reprogramar(c) }, 'Cambiar hora'),

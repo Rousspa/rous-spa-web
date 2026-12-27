@@ -25,14 +25,21 @@ const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con
 async function agenda() {
   marcar('Agenda');
   // 2 meses atrás y todo lo que viene.
-  const citas = await pedir(sb.from('citas').select('*, clientas(nombre, telefono), servicios(nombre)')
-    .gte('inicia', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia'));
+  const [citas, bloqueos] = await Promise.all([
+    pedir(sb.from('citas').select('*, clientas(nombre, telefono), servicios(nombre)')
+      .gte('inicia', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia')),
+    pedir(sb.from('bloqueos').select('*').gte('termina', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia')),
+  ]);
   if (!enPestana('Agenda')) return;
   const porConfirmar = citas.filter(c => c.estado === 'pendiente' && new Date(c.inicia) > new Date());
+  const manana = fechaDe(Date.now() + 864e5);
+  const porRecordar = citas.filter(c => ['pendiente', 'confirmada'].includes(c.estado) && fechaDe(c.inicia) === manana && !c.recordatorio_enviado_en);
   const lista = h('div', { className: 'lista' });
   const dibujar = () => {
     const delDia = citas.filter(c => fechaDe(c.inicia) === dia);
     lista.replaceChildren(h('h2', {}, fechaLarga(dia)),
+      ...bloqueos.filter(b => fechaDe(b.inicia) === dia).map(b =>
+        h('p', { className: 'suave' }, `Bloqueado de ${hora(b.inicia)} a ${hora(b.termina)}. ${b.motivo}`)),
       ...(delDia.length ? delDia.map(c => tarjetaCita(c)) : [h('p', { className: 'suave' }, 'Sin citas este día.')]));
   };
   dibujar();
@@ -43,27 +50,45 @@ async function agenda() {
     porConfirmar.length && h('details', { className: 'alerta-pendientes' },
       h('summary', {}, `Por confirmar (${porConfirmar.length})`),
       h('div', { className: 'lista' }, porConfirmar.map(c => tarjetaCita(c, true)))),
+    porRecordar.length && h('details', { className: 'alerta-pendientes' },
+      h('summary', {}, `Recordar las de mañana (${porRecordar.length})`),
+      h('div', { className: 'lista' }, porRecordar.map(c => tarjetaCita(c, true)))),
     calendario({ elegido: dia, marcados: new Set(citas.filter(c => c.estado !== 'cancelada').map(c => fechaDe(c.inicia))),
       alElegir: f => { dia = f; dibujar(); } }),
     lista);
 }
 
-const ESTADOS_ADMIN = { pendiente: ['Pendiente', 'pendiente'], confirmada: ['Confirmada', 'ok'], cancelada: ['Cancelada', 'cancelada'], atendida: ['Atendida', 'atendida'] };
+const ESTADOS_ADMIN = { pendiente: ['Pendiente', 'pendiente'], confirmada: ['Confirmada', 'ok'], cancelada: ['Cancelada', 'cancelada'], atendida: ['Atendida', 'atendida'], no_asistio: ['No asistió', 'cancelada'] };
+
+// Abre WhatsApp con el mensaje escrito y deja anotado que ya se recordó.
+function enlaceRecordatorio(c) {
+  const texto = `Hola ${c.clientas.nombre.split(' ')[0]}, te recordamos tu cita en Rous Spa: ${fechaLarga(fechaDe(c.inicia))} a las ${hora(c.inicia)} (${c.servicios.nombre}). Si necesitas cambiarla, avísanos.`;
+  const url = enlaceWhatsApp(c.clientas.telefono, texto);
+  return url && h('a', { className: 'link-wa', href: url, target: '_blank', rel: 'noopener', onclick: async () => {
+    await pedir(sb.from('citas').update({ recordatorio_enviado_en: new Date().toISOString() }).eq('id', c.id));
+    await agenda();
+  } }, c.recordatorio_enviado_en ? 'Recordar otra vez' : 'Recordar por WhatsApp');
+}
 
 function tarjetaCita(c, conFecha = false) {
   const estado = unaVez(async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); });
   const activa = c.estado === 'pendiente' || c.estado === 'confirmada';
   const wa = enlaceWhatsApp(c.clientas.telefono);
   const [etiqueta, clase] = ESTADOS_ADMIN[c.estado] || [c.estado, ''];
+  const futura = activa && new Date(c.inicia) > new Date();
   return h('div', { className: `tarjeta tarjeta-cita estado-${c.estado}` },
     h('div', { className: 'cita-cabecera' },
       h('strong', { className: 'cita-hora' }, `${conFecha ? fechaLarga(fechaDe(c.inicia)) + ', ' : ''}${hora(c.inicia)} a ${hora(c.termina)}`),
       h('span', { className: `insignia ${clase}` }, etiqueta)),
     h('span', { className: 'cita-detalle' }, `${c.clientas.nombre} · ${c.servicios.nombre}`),
-    wa && h('a', { className: 'link-wa', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp'),
+    futura ? enlaceRecordatorio(c) : wa && h('a', { className: 'link-wa', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp'),
+    futura && c.recordatorio_enviado_en && h('span', { className: 'suave' }, 'Ya le abriste el recordatorio.'),
     activa && h('div', { className: 'fila' },
       c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: () => estado('confirmada') }, 'Confirmar'),
       c.estado === 'confirmada' && h('button', { className: 'crece', onclick: () => estado('atendida') }, 'Atendida'),
+      !futura && h('button', { className: 'crece', onclick: unaVez(async () => {
+        if (confirm(`¿Marcar que ${c.clientas.nombre} no asistió?`)) await estado('no_asistio');
+      }) }, 'No asistió'),
       h('button', { className: 'crece', onclick: () => mover(c) }, 'Reprogramar'),
       h('button', { className: 'crece peligro-suave', onclick: unaVez(async () => {
         if (!confirm(`¿Cancelar la cita de ${c.clientas.nombre}?`)) return;
@@ -230,6 +255,8 @@ async function ficha(c, todas) {
   pintar(
     h('h1', {}, c ? c.nombre : 'Nueva clienta'),
     c && h('p', { className: 'suave' }, `${estadoDe(c)} · registrada el ${fechaLarga(fechaDe(c.creada_en))}`),
+    citas.some(x => x.estado === 'no_asistio') && h('p', { className: 'insignia cancelada' },
+      `No asistió ${citas.filter(x => x.estado === 'no_asistio').length} vez/veces`),
     vincular,
     h('form', { className: 'lista', onsubmit: unaVez(async () => {
       const datos = { nombre: nombre.value.trim(), pais: pais.value, telefono: telefonoCompleto(pais.value, tel.value), correo: correo.value.trim(),
@@ -258,18 +285,19 @@ async function ficha(c, todas) {
       h('div', { className: 'lista' }, citas.map(x => h('div', { className: 'tarjeta' },
         h('strong', {}, x.servicios.nombre),
         h('span', {}, `${fechaLarga(fechaDe(x.inicia))}, ${hora(x.inicia)}`),
-        h('span', { className: 'suave' }, x.estado))))),
+        h('span', { className: 'suave' }, ESTADOS_ADMIN[x.estado][0]))))),
     c && accionesClienta(c, citas),
     h('button', { onclick: clientas }, 'Volver'));
 }
 
 async function ajustes() {
   marcar('Ajustes');
-  const [reglas, servicios, horarios, cerrados] = await Promise.all([
+  const [reglas, servicios, horarios, cerrados, bloqueos] = await Promise.all([
     pedir(sb.from('ajustes').select('*').single()),
     pedir(sb.from('servicios').select('*').order('minutos_base')),
     pedir(sb.from('horarios').select('*').order('dia_semana').order('abre')),
     pedir(sb.from('dias_cerrados').select('*').gte('fecha', hoy()).order('fecha')),
+    pedir(sb.from('bloqueos').select('*').gte('termina', new Date().toISOString()).order('inicia')),
   ]);
   if (!enPestana('Ajustes')) return;
   const guardar = async consulta => { await pedir(consulta); aviso('Guardado.'); await ajustes(); };
@@ -305,6 +333,16 @@ async function ajustes() {
   const [lf, f] = campo('Fecha', { type: 'date', required: true, min: hoy() });
   const [lm, motivo] = campo('Motivo', { placeholder: 'Festivo, viaje…' });
 
+  const [lbf, bFecha] = campo('Fecha', { type: 'date', required: true, min: hoy() });
+  const [lbd, bDesde] = campo('Desde', { type: 'time', required: true });
+  const [lbh, bHasta] = campo('Hasta', { type: 'time', required: true });
+  const [lbm, bMotivo] = campo('Motivo (solo tú lo ves)', { maxLength: 120 });
+  const formBloqueo = h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
+    if (bHasta.value <= bDesde.value) return aviso('La hora final debe ser después de la inicial.');
+    await guardar(sb.from('bloqueos').insert({ inicia: instante(bFecha.value, bDesde.value),
+      termina: instante(bFecha.value, bHasta.value), motivo: bMotivo.value.trim() }));
+  }) }, lbf, lbd, lbh, lbm, h('button', {}, 'Bloquear esas horas'));
+
   pintar(
     h('h1', {}, 'Ajustes'),
     h('h2', {}, 'Reglas de reserva'),
@@ -320,6 +358,11 @@ async function ajustes() {
       if (cierra.value <= abre.value) return aviso('La hora de cierre debe ser después de la de apertura.');
       await guardar(sb.from('horarios').insert({ dia_semana: Number(dsem.value), abre: abre.value, cierra: cierra.value }));
     }) }, ld, la, lz, h('button', {}, 'Agregar'))),
+    h('h2', {}, 'Horas bloqueadas'),
+    bloqueos.map(b => h('div', { className: 'tarjeta fila-tarjeta' },
+      h('span', { className: 'crece' }, `${fechaLarga(fechaDe(b.inicia))}, ${hora(b.inicia)} a ${hora(b.termina)} ${b.motivo}`),
+      h('button', { onclick: () => guardar(sb.from('bloqueos').delete().eq('id', b.id)) }, 'Quitar'))),
+    formBloqueo,
     h('h2', {}, 'Días cerrados'),
     cerrados.map(x => h('div', { className: 'tarjeta fila-tarjeta' },
       h('span', { className: 'crece' }, `${fechaLarga(x.fecha)} ${x.motivo}`),

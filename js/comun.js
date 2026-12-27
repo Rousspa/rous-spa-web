@@ -216,6 +216,19 @@ export const enlaceWhatsApp = (numero, texto) => {
   return n && `https://wa.me/${n.length === 10 && !String(numero).trim().startsWith('+') ? '57' + n : n}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
 };
 
+// Archivo de calendario (.ics) con avisos 24 y 2 horas antes. Funciona con Google, Apple y Outlook.
+export function descargarEvento({ id, inicia, termina, titulo }) {
+  const utc = iso => new Date(iso).toISOString().replace(/[-:]|\.\d{3}/g, '');
+  const limpio = t => t.replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n');
+  const alarma = cuando => ['BEGIN:VALARM', `TRIGGER:${cuando}`, 'ACTION:DISPLAY', `DESCRIPTION:${limpio(titulo)}`, 'END:VALARM'];
+  const texto = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rous Spa//Citas//ES', 'BEGIN:VEVENT', `UID:${id}@rousspa`,
+    `DTSTAMP:${utc(Date.now())}`, `DTSTART:${utc(inicia)}`, `DTEND:${utc(termina)}`, `SUMMARY:${limpio(titulo)}`,
+    ...alarma('-P1D'), ...alarma('-PT2H'), 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  const url = URL.createObjectURL(new Blob([texto], { type: 'text/calendar;charset=utf-8' }));
+  h('a', { href: url, download: 'cita-rous-spa.ics' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 // Instalar como aplicación (PWA). Android y Chrome ofrecen el botón; en iPhone se hace desde Compartir.
 let oferta;
 const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
