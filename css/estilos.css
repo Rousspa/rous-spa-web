@@ -926,3 +926,5 @@ details.servicio { background: #fff; border: 1px solid var(--borde); border-radi
 details.servicio > summary { gap: 10px; }
 details.servicio > summary .crece { min-width: 0; }
 details.servicio > .tarjeta { border: none; box-shadow: none; padding: 8px 0 12px; }
+
+button.discreto { border: none; background: transparent; color: var(--rosa-spa-oscuro); text-decoration: underline; box-shadow: none; }

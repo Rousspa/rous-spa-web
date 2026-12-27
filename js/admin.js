@@ -380,6 +380,19 @@ function atajos(c) {
     wa && h('a', { className: 'link-wa', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp'));
 }
 
+// Contraseña temporal para quien olvidó la suya. Se muestra una sola vez.
+async function claveTemporal(c) {
+  if (!confirm(`¿Darle una contraseña temporal a ${nombreAdmin(c)}? Hazlo solo si ella te la pidió. La anterior deja de servir.`)) return;
+  const clave = await pedir(sb.rpc('restablecer_clave', { p_clienta: c.id }));
+  const mensaje = `Hola ${c.nombre}, tu contraseña temporal para Rous Spa es: ${clave}\nTu correo es ${c.correo}. Al entrar te pedirá cambiarla: ${location.origin + location.pathname.replace('admin.html', '')}`;
+  const wa = enlaceWhatsApp(c.telefono, mensaje);
+  pintar(h('h1', {}, 'Contraseña temporal'), h('p', {}, nombreAdmin(c)),
+    h('div', { className: 'tarjeta' }, h('strong', { className: 'total' }, clave),
+      h('span', { className: 'suave' }, 'Cópiala o envíala ahora: no se vuelve a mostrar.'),
+      wa && h('a', { className: 'boton boton-wa', href: wa, target: '_blank', rel: 'noopener' }, 'Enviar por WhatsApp')),
+    h('button', { onclick: clientas }, 'Listo'));
+}
+
 // Inactivar conserva el historial; eliminar lo borra todo, incluida su cuenta.
 function accionesClienta(c, citas) {
   const proximas = citas.filter(x => ['pendiente', 'confirmada'].includes(x.estado) && new Date(x.inicia) > new Date());
@@ -459,6 +472,7 @@ async function ficha(c, todas) {
     citas.some(x => x.estado === 'no_asistio') && h('p', { className: 'insignia cancelada' },
       `No asistió ${citas.filter(x => x.estado === 'no_asistio').length} vez/veces`),
     c && atajos(c),
+    c?.user_id && h('button', { type: 'button', onclick: unaVez(() => claveTemporal(c)) }, 'Olvidó su contraseña: darle una temporal'),
     vincular,
     h('form', { className: 'lista', onsubmit: unaVez(async () => {
       const datos = { nombre: nombre.value.trim(), pais: pais.value, telefono: telefonoCompleto(pais.value, tel.value), correo: correo.value.trim(),
