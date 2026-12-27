@@ -61,7 +61,7 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
       const r = col.getBoundingClientRect();
       const m = Math.min(1440 - dura, Math.max(0, Math.round((desde + (ev.clientY - toque.dentro - r.top) / ALTO) / PASO) * PASO));
       destino = { fecha: col.dataset.fecha, min: m };
-      if (e.parentElement !== col) { col.append(e); e.setPointerCapture(toque.id); }
+      if (e.parentElement !== col) { col.append(e); try { e.setPointerCapture(toque.id); } catch { /* el dedo ya se levantó */ } }
       e.style.top = `${(m - desde) * ALTO}px`;
       cuando.textContent = corta(instante(destino.fecha, hhmm(m)));
       // Cerca del borde, la pantalla se desliza sola.

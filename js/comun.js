@@ -40,7 +40,10 @@ export const unaVez = fn => {
     ev.preventDefault();
     if (ocupado) return;
     ocupado = true;
-    try { await fn(ev); } finally { ocupado = false; }
+    // El botón se ve apagado mientras guarda, para que se note que sí respondió.
+    const boton = ev.submitter ?? (ev.currentTarget?.tagName === 'BUTTON' ? ev.currentTarget : null);
+    if (boton) boton.disabled = true;
+    try { await fn(ev); } finally { ocupado = false; if (boton) boton.disabled = false; }
   };
 };
 
@@ -225,7 +228,10 @@ export function descargarEvento({ id, inicia, termina, titulo }) {
     `DTSTAMP:${utc(Date.now())}`, `DTSTART:${utc(inicia)}`, `DTEND:${utc(termina)}`, `SUMMARY:${limpio(titulo)}`,
     ...alarma('-P1D'), ...alarma('-PT2H'), 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
   const url = URL.createObjectURL(new Blob([texto], { type: 'text/calendar;charset=utf-8' }));
-  h('a', { href: url, download: 'cita-rous-spa.ics' }).click();
+  const enlace = h('a', { href: url, download: 'cita-rous-spa.ics', hidden: true });
+  document.body.append(enlace); // en iPhone el enlace debe estar en la página
+  enlace.click();
+  enlace.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 

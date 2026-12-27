@@ -101,8 +101,11 @@ async function agenda() {
   async function moverArrastrando(c, iso) {
     if (!iso) return dibujar();
     const f = fechaDe(iso), t = new Date(Date.parse(iso) - 5 * 36e5).toISOString().slice(11, 16);
-    const enHorario = !datos.cerrados.includes(f) && horarios.some(x => x.dia_semana === diaSemana(f) && t >= x.abre.slice(0, 5) && t < x.cierra.slice(0, 5));
-    if (!confirm(`¿Mover la cita de ${nombreAdmin(c.clientas)} al ${fechaLarga(f)} a las ${hora(iso)}?${c.estado === 'pendiente' ? ' Quedará confirmada.' : ''}${enHorario ? '' : ' Ojo: queda fuera de tu horario.'}`)) return dibujar();
+    const fin = Date.parse(iso) + (Date.parse(c.termina) - Date.parse(c.inicia));
+    const tFin = new Date(fin - 5 * 36e5).toISOString().slice(11, 16);
+    const enHorario = !datos.cerrados.includes(f) && horarios.some(x => x.dia_semana === diaSemana(f) && t >= x.abre.slice(0, 5) && tFin <= x.cierra.slice(0, 5))
+      && !bloqueos.some(b => Date.parse(b.inicia) < fin && Date.parse(b.termina) > Date.parse(iso));
+    if (!confirm(`¿Mover la cita de ${nombreAdmin(c.clientas)} al ${fechaLarga(f)} a las ${hora(iso)}?${c.estado === 'pendiente' ? ' Quedará confirmada.' : ''}${enHorario ? '' : ' Ojo: queda fuera de tu horario o en horas bloqueadas.'}`)) return dibujar();
     try { await pedir(sb.rpc('reprogramar_cita', { p_cita: c.id, p_inicia: iso })); }
     catch { return dibujar(); }
     aviso('Cita movida. Avísale a la clienta.');
@@ -114,7 +117,7 @@ async function agenda() {
     h('div', { className: 'cabecera-seccion' },
       h('h1', {}, 'Agenda'),
       h('button', { className: 'principal', onclick: () => nuevaCita() }, '+ Nueva cita')),
-    porConfirmar.length && h('details', { className: 'alerta-pendientes' },
+    porConfirmar.length && h('details', { className: 'alerta-pendientes', open: true },
       h('summary', {}, `Por confirmar (${porConfirmar.length})`),
       h('div', { className: 'lista' }, porConfirmar.map(c => tarjetaCita(c, true)))),
     porRecordar.length && h('details', { className: 'alerta-pendientes' },
@@ -150,7 +153,7 @@ function tarjetaCita(c, conFecha = false) {
     futura && c.recordatorio_enviado_en && h('span', { className: 'suave' }, 'Ya le abriste el recordatorio.'),
     activa && h('div', { className: 'fila' },
       c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: unaVez(() => estado('confirmada')) }, 'Confirmar'),
-      c.estado === 'confirmada' && h('button', { className: 'crece', onclick: unaVez(() => estado('atendida')) }, 'Atendida'),
+      c.estado === 'confirmada' && fechaDe(c.inicia) <= hoy() && h('button', { className: 'crece', onclick: unaVez(() => estado('atendida')) }, 'Atendida'),
       !futura && h('button', { className: 'crece', onclick: unaVez(async () => {
         if (confirm(`¿Marcar que ${nombreAdmin(c.clientas)} no asistió?`)) await estado('no_asistio');
       }) }, 'No asistió'),
@@ -165,15 +168,18 @@ function tarjetaCita(c, conFecha = false) {
 function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar, inicial = dia, horaFija = '' }) {
   let elegida = null;
   const [lf, f] = campo('Fecha', { type: 'date', value: dia });
+  let primeraCarga = !!horaFija; // no cambiar la fecha que se tocó en el calendario
   const [lh, t] = campo('Hora', { type: 'time', step: 300, value: horaFija });
   const otra = h('details', { open: !!horaFija }, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
-  return h('div', { className: 'lista' },
+  const sugeridas =
     selectorDeHora({ servicioId, clientaId, ignorar, inicial,
-      alCambiarDia: d => (f.value = d),
-      alElegir: iso => { elegida = iso; if (iso) { t.value = ''; otra.open = false; } } }),
-    otra,
+      alCambiarDia: d => { if (!primeraCarga) f.value = d; primeraCarga = false; },
+      alElegir: iso => { elegida = iso; if (iso) { t.value = ''; otra.open = false; } } });
+  // Si se tocó un espacio libre, la fecha y la hora van arriba, listas para agendar.
+  return h('div', { className: 'lista' },
+    horaFija ? [otra, sugeridas] : [sugeridas, otra],
     h('button', { className: 'principal', onclick: async ev => {
-      const iso = otra.open && t.value && f.value ? instante(f.value, t.value) : elegida;
+      const iso = t.value && f.value ? instante(f.value, t.value) : elegida;
       if (!iso) return aviso('Elige una hora.');
       const boton = ev.currentTarget;
       boton.disabled = true;
@@ -384,20 +390,21 @@ function editorHorario(horarios, guardar) {
   const enHoras = t => hora(instante(hoy(), t));
   const resumen = d => de(d).map(x => `${enHoras(x.abre)} a ${enHoras(x.cierra)}`).join(' y ') || 'No atiendo';
 
-  const marcas = new Map(semana.map(d => [d, h('input', { type: 'checkbox', onchange: () => cargar(d) })]));
+  const marcas = new Map(semana.map(d => [d, h('input', { type: 'checkbox', onchange: () => cargar() })]));
   const [l1, desde] = campo('Desde', { type: 'time', step: 300 });
   const [l2, hasta] = campo('Hasta', { type: 'time', step: 300 });
   const [l3, desde2] = campo('Desde', { type: 'time', step: 300 });
   const [l4, hasta2] = campo('Hasta', { type: 'time', step: 300 });
   const marcados = () => semana.filter(d => marcas.get(d).checked);
-  // Al marcar el primer día se muestran sus horas, para solo ajustarlas.
-  function cargar(d) {
-    if (marcados().length !== 1 || !marcas.get(d).checked) return;
+  // Se muestran las horas del primer día marcado, para solo ajustarlas.
+  function cargar() {
+    const [d] = marcados();
+    if (d === undefined) return;
     const [a, b] = de(d);
     [desde.value, hasta.value] = a ? [corta(a.abre), corta(a.cierra)] : ['', ''];
     [desde2.value, hasta2.value] = b ? [corta(b.abre), corta(b.cierra)] : ['', ''];
   }
-  const elegir = dias => { for (const [d, m] of marcas) m.checked = dias.includes(d); };
+  const elegir = dias => { for (const [d, m] of marcas) m.checked = dias.includes(d); cargar(); };
 
   const enviar = async tramos => {
     const dias = marcados();
@@ -410,6 +417,9 @@ function editorHorario(horarios, guardar) {
     if (!tramos.length) return aviso('Escribe desde qué hora y hasta qué hora atiendes.');
     if (tramos.some(t => !t.abre || !t.cierra || t.cierra <= t.abre)) return aviso('Revisa las horas: cada jornada necesita inicio y fin, en orden.');
     if (tramos.length === 2 && tramos[0].abre < tramos[1].cierra && tramos[1].abre < tramos[0].cierra) return aviso('Las dos jornadas se cruzan.');
+    // Dos jornadas pegadas son una sola: así una cita puede cruzar esa hora.
+    tramos.sort((a, b) => a.abre.localeCompare(b.abre));
+    if (tramos.length === 2 && tramos[0].cierra === tramos[1].abre) tramos.splice(0, 2, { abre: tramos[0].abre, cierra: tramos[1].cierra });
     await enviar(tramos);
   });
   const cerrar = unaVez(async () => {
