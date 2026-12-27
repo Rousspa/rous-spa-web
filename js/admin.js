@@ -230,8 +230,8 @@ function formularioHora({ servicioId, extras, clientaId, ignorar, textoBoton, gu
   const otra = h('details', { open: !!horaFija }, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
   const sugeridas =
     selectorDeHora({ servicioId, extras, clientaId, ignorar, inicial,
-      alCambiarDia: d => { if (!primeraCarga) { f.value = d; alElegirDia?.(d, ''); } primeraCarga = false; },
-      alElegir: iso => { elegida = iso; if (iso) { t.value = ''; otra.open = false; } } });
+      alCambiarDia: d => { if (!primeraCarga) { f.value = d; t.value = ''; alElegirDia?.(d, ''); } primeraCarga = false; },
+      alElegir: iso => { elegida = iso; if (iso) { t.value = ''; otra.open = false; alElegirDia?.(f.value, ''); } } });
   t.addEventListener('change', () => alElegirDia?.(f.value, t.value));
   f.addEventListener('change', () => alElegirDia?.(f.value, t.value));
   // Si se tocó un espacio libre, la fecha y la hora van arriba, listas para agendar.
@@ -284,7 +284,7 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, a
       h('button', { type: 'button', onclick: () => clientaRapida(q) }, '+ Clienta nueva'));
   };
   const elegir = x => {
-    if (elegida && elegida !== x) elegidos = []; // otra clienta: no hereda lo escogido
+    if (elegida && elegida !== x) { elegidos = []; con.clear(); } // otra clienta: no hereda lo escogido
     elegida = x;
     lc.hidden = !!x;
     if (!x) buscar.value = '';
@@ -334,7 +334,7 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, a
   const cambiar = () => {
     const [principal, ...otros] = elegidos;
     const mas = [...otros, ...con];
-    zona.replaceChildren(...(elegida && principal ? [formularioHora({ servicioId: principal, extras: mas, clientaId: elegida.id, textoBoton: 'Agendar', horaFija: horaManual, alElegirDia: (d, t) => { dia = d; horaManual = t; },
+    zona.replaceChildren(...(elegida && principal ? [formularioHora({ servicioId: principal, extras: mas, clientaId: elegida.id, textoBoton: 'Agendar', horaFija: horaManual, alElegirDia: (d, t) => { if (d) dia = d; horaManual = t; },
       guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: principal, p_inicia: iso, p_clienta: elegida.id, ...(mas.length ? { p_extras: mas } : {}) })) })]
       : elegida ? [h('p', { className: 'suave' }, 'Toca Manos o Pies y escoge el servicio.')] : []));
     total();
