@@ -110,7 +110,7 @@ function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar, i
   let elegida = null;
   const [lf, f] = campo('Fecha', { type: 'date', value: dia });
   const [lh, t] = campo('Hora', { type: 'time', step: 300 });
-  const otra = h('details', {}, h('summary', {}, 'Usar otra hora (fuera del horario)'), h('div', { className: 'tarjeta' }, lf, lh));
+  const otra = h('details', {}, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
   return h('div', { className: 'lista' },
     selectorDeHora({ servicioId, clientaId, ignorar, inicial,
       alCambiarDia: d => (f.value = d),
@@ -320,6 +320,64 @@ async function ficha(c, todas) {
     h('button', { onclick: clientas }, 'Volver'));
 }
 
+// Marca los días, escribe las horas y guarda. Las clientas solo pueden reservar dentro de este horario.
+function editorHorario(horarios, guardar) {
+  const semana = [1, 2, 3, 4, 5, 6, 0];
+  const de = d => horarios.filter(x => x.dia_semana === d);
+  const corta = t => t.slice(0, 5);
+  const enHoras = t => hora(instante(hoy(), t));
+  const resumen = d => de(d).map(x => `${enHoras(x.abre)} a ${enHoras(x.cierra)}`).join(' y ') || 'No atiendo';
+
+  const marcas = new Map(semana.map(d => [d, h('input', { type: 'checkbox', onchange: () => cargar(d) })]));
+  const [l1, desde] = campo('Desde', { type: 'time', step: 300 });
+  const [l2, hasta] = campo('Hasta', { type: 'time', step: 300 });
+  const [l3, desde2] = campo('Desde', { type: 'time', step: 300 });
+  const [l4, hasta2] = campo('Hasta', { type: 'time', step: 300 });
+  const marcados = () => semana.filter(d => marcas.get(d).checked);
+  // Al marcar el primer día se muestran sus horas, para solo ajustarlas.
+  function cargar(d) {
+    if (marcados().length !== 1 || !marcas.get(d).checked) return;
+    const [a, b] = de(d);
+    [desde.value, hasta.value] = a ? [corta(a.abre), corta(a.cierra)] : ['', ''];
+    [desde2.value, hasta2.value] = b ? [corta(b.abre), corta(b.cierra)] : ['', ''];
+  }
+  const elegir = dias => { for (const [d, m] of marcas) m.checked = dias.includes(d); };
+
+  const enviar = async tramos => {
+    const dias = marcados();
+    if (!dias.length) return aviso('Marca al menos un día.');
+    await guardar(sb.rpc('guardar_horario', { p_dias: dias, p_tramos: tramos }));
+  };
+  const aplicar = unaVez(async () => {
+    const tramos = [[desde, hasta], [desde2, hasta2]].filter(([a, b]) => a.value || b.value)
+      .map(([a, b]) => ({ abre: a.value, cierra: b.value }));
+    if (!tramos.length) return aviso('Escribe desde qué hora y hasta qué hora atiendes.');
+    if (tramos.some(t => !t.abre || !t.cierra || t.cierra <= t.abre)) return aviso('Revisa las horas: cada jornada necesita inicio y fin, en orden.');
+    if (tramos.length === 2 && tramos[0].abre < tramos[1].cierra && tramos[1].abre < tramos[0].cierra) return aviso('Las dos jornadas se cruzan.');
+    await enviar(tramos);
+  });
+  const cerrar = unaVez(async () => {
+    if (marcados().length && !confirm('¿Dejar de atender los días marcados?')) return;
+    await enviar([]);
+  });
+
+  return h('div', { className: 'tarjeta' },
+    h('span', { className: 'suave' }, '1. Marca uno o varios días'),
+    h('div', { className: 'fila' },
+      chip('Lunes a viernes', false, () => elegir([1, 2, 3, 4, 5])),
+      chip('Lunes a sábado', false, () => elegir([1, 2, 3, 4, 5, 6])),
+      chip('Todos', false, () => elegir(semana))),
+    semana.map(d => h('label', { className: 'dia-horario' }, marcas.get(d),
+      h('strong', {}, DIAS[d]), h('span', { className: 'suave' }, resumen(d)))),
+    h('span', { className: 'suave' }, '2. Escribe el horario de esos días'),
+    h('div', { className: 'grid-horario' }, l1, l2),
+    h('span', { className: 'suave' }, 'Segunda jornada (opcional, por ejemplo después del almuerzo)'),
+    h('div', { className: 'grid-horario' }, l3, l4),
+    h('button', { type: 'button', className: 'principal', onclick: aplicar }, 'Guardar horario'),
+    h('button', { type: 'button', onclick: cerrar }, 'No atiendo los días marcados'),
+    h('span', { className: 'suave' }, 'Las clientas solo pueden reservar dentro de este horario. Tú puedes agendar a cualquier hora. Las citas ya agendadas no cambian.'));
+}
+
 async function ajustes() {
   marcar('Ajustes');
   const [reglas, servicios, horarios, cerrados, bloqueos] = await Promise.all([
@@ -355,11 +413,6 @@ async function ajustes() {
       h('button', {}, s ? 'Guardar' : 'Agregar servicio'));
   };
 
-  const [ld, dsem] = campo('Día', { tag: 'select' });
-  dsem.append(...DIAS.map((d, i) => h('option', { value: i }, d)));
-  dsem.value = '1';
-  const [la, abre] = campo('Abre', { type: 'time', required: true });
-  const [lz, cierra] = campo('Cierra', { type: 'time', required: true });
   const [lf, f] = campo('Fecha', { type: 'date', required: true, min: hoy() });
   const [lm, motivo] = campo('Motivo', { placeholder: 'Festivo, viaje…' });
 
@@ -380,14 +433,8 @@ async function ajustes() {
     h('h2', {}, 'Servicios'),
     servicios.map(filaServicio),
     h('details', {}, h('summary', {}, 'Nuevo servicio'), filaServicio(null)),
-    h('h2', {}, 'Horario de atención'),
-    horarios.map(x => h('div', { className: 'tarjeta fila-tarjeta' },
-      h('span', { className: 'crece' }, `${DIAS[x.dia_semana]}: ${x.abre.slice(0, 5)} a ${x.cierra.slice(0, 5)}`),
-      h('button', { onclick: () => confirm('¿Quitar este horario?') && guardar(sb.from('horarios').delete().eq('id', x.id)) }, 'Quitar'))),
-    h('details', {}, h('summary', {}, 'Agregar horario'), h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
-      if (cierra.value <= abre.value) return aviso('La hora de cierre debe ser después de la de apertura.');
-      await guardar(sb.from('horarios').insert({ dia_semana: Number(dsem.value), abre: abre.value, cierra: cierra.value }));
-    }) }, ld, la, lz, h('button', {}, 'Agregar'))),
+    h('h2', {}, 'Mi horario de atención'),
+    editorHorario(horarios, guardar),
     h('h2', {}, 'Horas bloqueadas'),
     bloqueos.map(b => h('div', { className: 'tarjeta fila-tarjeta' },
       h('span', { className: 'crece' }, `${fechaLarga(fechaDe(b.inicia))}, ${hora(b.inicia)} a ${hora(b.termina)} ${b.motivo}`),
@@ -401,7 +448,7 @@ async function ajustes() {
       ev.preventDefault();
       guardar(sb.from('dias_cerrados').upsert({ fecha: f.value, motivo: motivo.value.trim() }));
     } }, lf, lm, h('button', {}, 'Cerrar ese día')),
-    h('p', { className: 'suave' }, 'Cerrar un día o cambiar el horario no cancela las citas ya agendadas.'));
+    h('p', { className: 'suave' }, 'Cerrar un día no cancela las citas ya agendadas.'));
 }
 
 arrancar({ permitirRegistro: false, alEntrar: inicio, alSalir: quitarBarra });

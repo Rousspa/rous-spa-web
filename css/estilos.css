@@ -873,3 +873,9 @@ button.opcion-clienta { border-radius: 14px; padding: 10px 14px; gap: 2px; }
 /* Los nombres se ven completos, aunque ocupen dos líneas. */
 .clienta-top { flex-wrap: wrap; justify-content: flex-start; }
 .clienta-top strong { white-space: normal; }
+
+/* Editor del horario */
+label.dia-horario { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; flex-wrap: wrap; border-bottom: 1px solid var(--borde); padding: 4px 0; }
+.dia-horario strong { min-width: 78px; }
+.dia-horario .suave { flex: 1; min-width: 130px; }
+.grid-horario { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
