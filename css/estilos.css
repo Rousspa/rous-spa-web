@@ -965,7 +965,9 @@ button.chip { white-space: normal; max-width: 100%; text-align: center; }
 .barra i { display: block; height: 100%; background: var(--rosa-spa); }
 .fila-dia { display: grid; grid-template-columns: 6.5em 1fr 2.5em; gap: 8px; align-items: center; }
 .fila-dia span:last-child { text-align: right; }
+.solo-imprimir { display: none; }
 @media print {
+  .solo-imprimir { display: block; }
   header, .pestanas, .segmento, .navegar, .no-imprimir, #aviso, #nueva-version { display: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .tarjeta { break-inside: avoid; box-shadow: none; }

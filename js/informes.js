@@ -17,6 +17,13 @@ function limites(p, a) {
   return [desde, sumarDias(hasta, 1)];
 }
 function anterior() {
+  const [a, b] = limites(periodo, ancla);
+  // Un mes, semana o año que va corriendo se compara con el mismo tramo del anterior.
+  if (periodo !== 'rango' && a <= hoy() && hoy() < b) {
+    const [pa, pb] = limites(periodo, sumarDias(a, -1));
+    const fin = sumarDias(pa, Math.round((Date.parse(hoy()) - Date.parse(a)) / 864e5) + 1);
+    return [pa, fin < pb ? fin : pb];
+  }
   if (periodo === 'rango') {
     const dias = Math.round((Date.parse(hasta) - Date.parse(desde)) / 864e5) + 1;
     return [sumarDias(desde, -dias), desde];
@@ -39,7 +46,10 @@ export async function traerCitas(de, hastaSin) {
 // Cada cita puede traer varios servicios: el principal vale el total menos los demás.
 export const lineas = c => {
   const otros = (c.cita_extras ?? []).map(x => [x.nombre, x.precio ?? 0]);
-  return [[c.servicios.nombre, Math.max(0, (c.precio ?? 0) - sumar(otros, x => x[1]))], ...otros];
+  const extras = sumar(otros, x => x[1]);
+  // Sin precio guardado, el servicio principal vale lo que se cobró.
+  const principal = (c.precio ?? 0) - extras;
+  return [[c.servicios.nombre, Math.max(0, principal > 0 ? principal : (c.cobrado ?? 0) - extras)], ...otros];
 };
 
 export function resumir(citas) {
@@ -67,11 +77,12 @@ export function resumir(citas) {
     recibido: sumar(pagadas, c => c.cobrado),
     promedio: pagadas.length ? Math.round(sumar(pagadas, c => c.cobrado) / pagadas.length) : 0,
     sinPago: atendidas.length - pagadas.length,
+    sinPrecio: atendidas.filter(c => c.cobrado == null && !c.precio).length,
     porCobrar: sumar(atendidas.filter(c => c.cobrado == null), c => c.precio ?? 0),
     perdido: sumar([...canceladas, ...ausentes], c => c.precio ?? 0),
     horas: Math.round(sumar(atendidas, c => Date.parse(c.termina) - Date.parse(c.inicia)) / 36e5 * 10) / 10,
     servicios: [...servicios.values()].sort((a, b) => b.valor - a.valor || b.hechos - a.hechos || a.nombre.localeCompare(b.nombre)),
-    clientas: [...clientas.values()].filter(q => q.visitas || q.fallas).sort((a, b) => b.pagado - a.pagado || b.visitas - a.visitas),
+    clientas: [...clientas.values()].filter(q => q.visitas).sort((a, b) => b.pagado - a.pagado || b.visitas - a.visitas),
     metodos: [...pagadas.reduce((m, c) => m.set(c.metodo_pago, (m.get(c.metodo_pago) ?? 0) + c.cobrado), new Map())].sort((a, b) => b[1] - a[1]),
     semana: [1, 2, 3, 4, 5, 6, 0].map(d => [d, atendidas.filter(c => diaSemana(fechaDe(c.inicia)) === d).length]),
   };
@@ -132,6 +143,7 @@ export async function informes(metodos, sigueAbierta) {
   const nombresDia = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
   pintar(h('h1', {}, 'Informes'),
+    h('p', { className: 'solo-imprimir' }, `Periodo: ${titulo(rango)}`),
     h('div', { className: 'segmento cinco' }, PERIODOS.map(([v, t]) =>
       h('button', { type: 'button', 'aria-pressed': String(v === periodo), onclick: () => { periodo = v; ancla = hoy(); otra(); } }, t))),
     periodo === 'rango'
@@ -144,7 +156,7 @@ export async function informes(metodos, sigueAbierta) {
       dato('Dinero recibido', pesos(r.recibido), cambio(r.recibido, antes.recibido)),
       dato('Citas atendidas', String(r.atendidas), cambio(r.atendidas, antes.atendidas)),
       dato('Promedio por cita', pesos(r.promedio), h('span', { className: 'suave' }, `${r.horas} horas trabajadas`)),
-      dato('Por cobrar', pesos(r.porCobrar), h('span', { className: 'suave' }, `${r.sinPago} sin pago`)),
+      dato('Por cobrar', pesos(r.porCobrar), h('span', { className: 'suave' }, `${r.sinPago} sin pago${r.sinPrecio ? `, ${r.sinPrecio} sin precio` : ''}`)),
       dato('Canceladas', String(r.canceladas), h('span', { className: 'suave' }, `de ${r.total} citas`)),
       dato('No asistieron', String(r.ausentes), h('span', { className: 'suave' }, `${pesos(r.perdido)} perdidos con canceladas`)),
       r.programadas > 0 && dato('Aún agendadas', String(r.programadas))),

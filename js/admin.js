@@ -762,19 +762,28 @@ async function ajustes() {
 
 // Exige escribir BORRAR y primero descarga una copia para Excel.
 function borrarTodas() {
-  const [l, palabra] = campo('Escribe BORRAR para confirmar', { autocomplete: 'off', autocapitalize: 'characters' });
+  const [l, palabra] = campo('2. Escribe BORRAR para confirmar', { autocomplete: 'off', autocapitalize: 'characters' });
+  let copia = null; // las citas que ya salieron en el archivo
+  const boton = h('button', { className: 'peligro', disabled: true }, '3. Eliminar todas');
+  const descargar = unaVez(async () => {
+    const citas = await traerCitas();
+    if (!citas.length) return aviso('No hay citas.');
+    descargarCsv(citas, `rous-spa-copia-${hoy()}`);
+    copia = citas;
+    boton.disabled = false;
+    aviso('Revisa que el archivo haya quedado guardado antes de eliminar.');
+  });
   return h('details', { className: 'zona-peligro' }, h('summary', {}, 'Eliminar todas las citas'),
     h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
       if (palabra.value.trim().toUpperCase() !== 'BORRAR') return aviso('Escribe BORRAR para confirmar.');
-      const citas = await traerCitas();
-      if (!citas.length) return aviso('No hay citas.');
-      if (!confirm(`Se borran ${citas.length} cita(s), pasadas y futuras, y la Caja queda en cero. Las clientas se conservan. No se puede deshacer. ¿Seguir?`)) return;
-      descargarCsv(citas, `rous-spa-copia-${hoy()}`);
-      const n = await pedir(sb.rpc('borrar_citas', { p_todas: true }));
+      if (!copia) return aviso('Primero descarga la copia.');
+      if (!confirm(`Se borran ${copia.length} cita(s), pasadas y futuras, y la Caja queda en cero. Las clientas se conservan. No se puede deshacer. ¿Ya guardaste la copia y quieres seguir?`)) return;
+      const hasta = copia.map(c => c.creada_en).filter(Boolean).sort().at(-1) ?? null;
+      const n = await pedir(sb.rpc('borrar_citas', { p_todas: true, p_hasta: hasta }));
       aviso(`Se eliminaron ${n} cita(s).`);
       await ajustes();
-    }) }, h('span', { className: 'suave' }, 'Sirve para limpiar las pruebas. Antes de borrar se descarga una copia para Excel.'), l,
-      h('button', { className: 'peligro' }, 'Eliminar todas')));
+    }) }, h('span', { className: 'suave' }, 'Sirve para limpiar las pruebas. Primero descarga una copia para Excel.'),
+      h('button', { type: 'button', onclick: descargar }, '1. Descargar copia'), l, boton));
 }
 
 arrancar({ permitirRegistro: false, alEntrar: inicio, alSalir: quitarBarra });
