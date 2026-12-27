@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, ZONA } from './config.js';
+import { vigilarVersion } from './actualizar.js';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 export const app = document.getElementById('app');
@@ -211,6 +212,7 @@ export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
     }, 0);
   });
   iniciarInstalacion();
+  vigilarVersion();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 

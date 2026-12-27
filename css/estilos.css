@@ -915,3 +915,8 @@ button.evento.arrastrando { z-index: 6; box-shadow: 0 8px 22px rgba(47, 18, 12, 
 .atajos button, .atajos a.link-wa { min-height: 40px; padding: 4px 16px; align-self: center; }
 .total { font: 700 34px/1.1 'Cormorant Garamond', Georgia, serif; }
 .pestanas button { padding-left: 4px; padding-right: 4px; }
+
+/* Aviso de nueva versión */
+#nueva-version { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 488px; margin: 0 auto; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--cacao); color: #fff; border-radius: 16px; padding: 10px 12px 10px 16px; box-shadow: 0 10px 28px rgba(47, 18, 12, 0.3); }
+#nueva-version button { min-height: 42px; }
+body.con-pestanas #nueva-version { bottom: calc(72px + env(safe-area-inset-bottom)); }
