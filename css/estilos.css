@@ -866,3 +866,10 @@ body.con-pestanas #aviso { bottom: calc(78px + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Identificador privado de la clienta y resultados de búsqueda */
+.identificador { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--done-fg); background: var(--done-bg); border: 1px solid var(--done-bd); border-radius: var(--radio-pill); padding: 2px 10px; }
+button.opcion-clienta { border-radius: 14px; padding: 10px 14px; gap: 2px; }
+/* Los nombres se ven completos, aunque ocupen dos líneas. */
+.clienta-top { flex-wrap: wrap; justify-content: flex-start; }
+.clienta-top strong { white-space: normal; }

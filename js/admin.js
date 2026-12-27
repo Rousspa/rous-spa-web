@@ -1,5 +1,14 @@
 import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto } from './comun.js';
 
+// El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
+const identificador = c => c?.notas_clienta?.identificador ?? '';
+const nombreAdmin = c => identificador(c) ? `${c.nombre} · ${identificador(c)}` : c.nombre;
+// Búsqueda sin tildes ni mayúsculas, con las palabras en cualquier orden.
+const plano = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const coincide = (c, q) => {
+  const donde = plano(`${c.nombre} ${identificador(c)} ${c.correo ?? ''} ${c.telefono ?? ''} ${c.pais ? nombrePais(c.pais) : ''}`);
+  return plano(q).split(/\s+/).every(p => donde.includes(p));
+};
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 let dia = hoy();
 let barra;
@@ -26,7 +35,7 @@ async function agenda() {
   marcar('Agenda');
   // 2 meses atrás y todo lo que viene.
   const [citas, bloqueos] = await Promise.all([
-    pedir(sb.from('citas').select('*, clientas(nombre, telefono), servicios(nombre)')
+    pedir(sb.from('citas').select('*, clientas(nombre, telefono, notas_clienta(identificador)), servicios(nombre)')
       .gte('inicia', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia')),
     pedir(sb.from('bloqueos').select('*').gte('termina', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia')),
   ]);
@@ -62,7 +71,7 @@ const ESTADOS_ADMIN = { pendiente: ['Pendiente', 'pendiente'], confirmada: ['Con
 
 // Abre WhatsApp con el mensaje escrito y deja anotado que ya se recordó.
 function enlaceRecordatorio(c) {
-  const texto = `Hola ${c.clientas.nombre.split(' ')[0]}, te recordamos tu cita en Rous Spa: ${fechaLarga(fechaDe(c.inicia))} a las ${hora(c.inicia)} (${c.servicios.nombre}). Si necesitas cambiarla, avísanos.`;
+  const texto = `Hola ${c.clientas.nombre}, te recordamos tu cita en Rous Spa: ${fechaLarga(fechaDe(c.inicia))} a las ${hora(c.inicia)} (${c.servicios.nombre}). Si necesitas cambiarla, avísanos.`;
   const url = enlaceWhatsApp(c.clientas.telefono, texto);
   return url && h('a', { className: 'link-wa', href: url, target: '_blank', rel: 'noopener', onclick: async () => {
     await pedir(sb.from('citas').update({ recordatorio_enviado_en: new Date().toISOString() }).eq('id', c.id));
@@ -80,18 +89,18 @@ function tarjetaCita(c, conFecha = false) {
     h('div', { className: 'cita-cabecera' },
       h('strong', { className: 'cita-hora' }, `${conFecha ? fechaLarga(fechaDe(c.inicia)) + ', ' : ''}${hora(c.inicia)} a ${hora(c.termina)}`),
       h('span', { className: `insignia ${clase}` }, etiqueta)),
-    h('span', { className: 'cita-detalle' }, `${c.clientas.nombre} · ${c.servicios.nombre}`),
+    h('span', { className: 'cita-detalle' }, `${nombreAdmin(c.clientas)} · ${c.servicios.nombre}`),
     futura ? enlaceRecordatorio(c) : wa && h('a', { className: 'link-wa', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp'),
     futura && c.recordatorio_enviado_en && h('span', { className: 'suave' }, 'Ya le abriste el recordatorio.'),
     activa && h('div', { className: 'fila' },
       c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: unaVez(() => estado('confirmada')) }, 'Confirmar'),
       c.estado === 'confirmada' && h('button', { className: 'crece', onclick: unaVez(() => estado('atendida')) }, 'Atendida'),
       !futura && h('button', { className: 'crece', onclick: unaVez(async () => {
-        if (confirm(`¿Marcar que ${c.clientas.nombre} no asistió?`)) await estado('no_asistio');
+        if (confirm(`¿Marcar que ${nombreAdmin(c.clientas)} no asistió?`)) await estado('no_asistio');
       }) }, 'No asistió'),
       h('button', { className: 'crece', onclick: () => mover(c) }, 'Reprogramar'),
       h('button', { className: 'crece peligro-suave', onclick: unaVez(async () => {
-        if (!confirm(`¿Cancelar la cita de ${c.clientas.nombre}?`)) return;
+        if (!confirm(`¿Cancelar la cita de ${nombreAdmin(c.clientas)}?`)) return;
         await pedir(sb.rpc('cancelar_cita', { p_cita: c.id })); await agenda();
       }) }, 'Cancelar')));
 }
@@ -118,7 +127,7 @@ function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar, i
 }
 
 function mover(c) {
-  pintar(h('h1', {}, 'Reprogramar'), h('p', {}, `${c.clientas.nombre} · ${c.servicios.nombre}`),
+  pintar(h('h1', {}, 'Reprogramar'), h('p', {}, `${nombreAdmin(c.clientas)} · ${c.servicios.nombre}`),
     formularioHora({ servicioId: c.servicio_id, clientaId: c.clienta_id, ignorar: c.id, textoBoton: 'Guardar cambio', inicial: fechaDe(c.inicia),
       guardar: iso => pedir(sb.rpc('reprogramar_cita', { p_cita: c.id, p_inicia: iso })) }),
     h('button', { onclick: agenda }, 'Volver'));
@@ -126,22 +135,38 @@ function mover(c) {
 
 async function nuevaCita() {
   const [cs, ss] = await Promise.all([
-    pedir(sb.from('clientas').select('id, nombre').eq('activa', true).order('nombre')),
+    pedir(sb.from('clientas').select('id, nombre, telefono, notas_clienta(identificador)').eq('activa', true).order('nombre')),
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
   ]);
   if (!cs.length) return aviso('Primero agrega una clienta.');
   if (!ss.length) return aviso('No hay servicios disponibles. Actívalos en Ajustes.');
-  const [lc, c] = campo('Clienta', { tag: 'select' });
+  let elegida = null;
+  const [lc, buscar] = campo('Clienta', { type: 'search', placeholder: 'Escribe el nombre o identificador' });
+  const resultados = h('div', { className: 'lista' });
+  const buscarClienta = () => {
+    const q = buscar.value.trim();
+    if (elegida) {
+      return resultados.replaceChildren(h('div', { className: 'tarjeta fila-tarjeta' },
+        h('strong', { className: 'crece' }, nombreAdmin(elegida)),
+        h('button', { type: 'button', onclick: () => elegir(null) }, 'Cambiar')));
+    }
+    const halladas = q ? cs.filter(x => coincide(x, q)) : [];
+    resultados.replaceChildren(...halladas.slice(0, 8).map(x =>
+      h('button', { type: 'button', className: 'tarjeta opcion-clienta', onclick: () => elegir(x) },
+        h('strong', {}, nombreAdmin(x)), h('span', { className: 'suave' }, x.telefono))),
+      ...(q && !halladas.length ? [h('p', { className: 'suave' }, 'No hay clientas con ese nombre.')] : []),
+      ...(halladas.length > 8 ? [h('p', { className: 'suave' }, `Hay ${halladas.length}. Escribe más para afinar.`)] : []));
+  };
+  const elegir = x => { elegida = x; lc.hidden = !!x; if (!x) buscar.value = ''; buscarClienta(); cambiar(); };
+  buscar.addEventListener('input', buscarClienta);
   const [ls, s] = campo('Servicio', { tag: 'select' });
-  c.append(...cs.map(x => h('option', { value: x.id }, x.nombre)));
   s.append(...ss.map(x => h('option', { value: x.id }, x.nombre)));
   const zona = h('div');
-  const cambiar = () => zona.replaceChildren(formularioHora({ servicioId: s.value, clientaId: c.value, textoBoton: 'Agendar',
-    guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: s.value, p_inicia: iso, p_clienta: c.value })) }));
-  c.addEventListener('change', cambiar);
+  const cambiar = () => zona.replaceChildren(...(elegida ? [formularioHora({ servicioId: s.value, clientaId: elegida.id, textoBoton: 'Agendar',
+    guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: s.value, p_inicia: iso, p_clienta: elegida.id })) })] : []));
   s.addEventListener('change', cambiar);
   cambiar();
-  pintar(h('h1', {}, 'Nueva cita'), lc, ls, zona, h('button', { onclick: agenda }, 'Volver'));
+  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, ls, zona, h('button', { onclick: agenda }, 'Volver'));
 }
 
 const FILTROS = {
@@ -158,16 +183,17 @@ const insigniaClienta = c => !c.activa ? ['Inactiva', 'cancelada'] : c.perfilada
 
 async function clientas() {
   marcar('Clientas');
-  const todas = await pedir(sb.from('clientas').select('*').order('perfilada').order('nombre'));
+  const todas = await pedir(sb.from('clientas').select('*, notas_clienta(identificador)').order('perfilada').order('nombre'));
   if (!enPestana('Clientas')) return;
-  const [lb, buscar] = campo('Buscar', { type: 'search', placeholder: 'Nombre, correo o teléfono' });
+  const [lb, buscar] = campo('Buscar', { type: 'search', placeholder: 'Nombre, identificador o teléfono' });
   const chips = h('div', { className: 'chips-scroll' });
   const lista = h('div', { className: 'lista' });
   const dibujar = () => {
-    const q = buscar.value.trim().toLowerCase();
+    const q = buscar.value.trim();
     chips.replaceChildren(...Object.entries(FILTROS).map(([t, f]) =>
       chip(`${t} (${todas.filter(f).length})`, t === filtro, () => { filtro = t; dibujar(); })));
-    const vistas = todas.filter(FILTROS[filtro]).filter(c => `${c.nombre} ${c.correo} ${c.telefono} ${nombrePais(c.pais)}`.toLowerCase().includes(q));
+    const halladas = todas.filter(FILTROS[filtro]).filter(c => !q || coincide(c, q));
+    const vistas = halladas.slice(0, 50);
     lista.replaceChildren(...(vistas.length ? vistas.map(c => {
       const [etiqueta, clase] = insigniaClienta(c);
       return h('button', { className: 'tarjeta tarjeta-clienta', onclick: () => ficha(c, todas) },
@@ -176,9 +202,11 @@ async function clientas() {
           h('div', { className: 'clienta-top' },
             h('strong', {}, c.nombre),
             h('span', { className: `insignia ${clase}` }, etiqueta)),
+          identificador(c) && h('span', { className: 'identificador' }, identificador(c)),
           h('span', { className: 'suave' }, [c.telefono || c.correo, nombrePais(c.pais), !c.user_id && 'sin cuenta'].filter(Boolean).join(' · '))),
         h('span', { className: 'chevron', 'aria-hidden': 'true' }, '›'));
-    }) : [h('div', { className: 'tarjeta estado-vacio' }, h('p', { className: 'suave' }, 'No hay clientas aquí.'))]));
+    }) : [h('div', { className: 'tarjeta estado-vacio' }, h('p', { className: 'suave' }, 'No hay clientas aquí.'))]),
+      ...(halladas.length > vistas.length ? [h('p', { className: 'suave' }, `Mostrando ${vistas.length} de ${halladas.length}. Busca por nombre para encontrar las demás.`)] : []));
   };
   buscar.addEventListener('input', dibujar);
   dibujar();
@@ -194,7 +222,7 @@ function accionesClienta(c, citas) {
   const proximas = citas.filter(x => ['pendiente', 'confirmada'].includes(x.estado) && new Date(x.inicia) > new Date());
   const alternar = unaVez(async () => {
     if (c.activa) {
-      if (!confirm(`¿Inactivar a ${c.nombre}? No podrá reservar. Su historial se conserva.`)) return;
+      if (!confirm(`¿Inactivar a ${nombreAdmin(c)}? No podrá reservar. Su historial se conserva.`)) return;
       await pedir(sb.from('clientas').update({ activa: false }).eq('id', c.id));
       if (proximas.length && confirm(`Tiene ${proximas.length} cita(s) próxima(s). ¿Cancelarlas también?`)) {
         for (const x of proximas) await pedir(sb.rpc('cancelar_cita', { p_cita: x.id }));
@@ -207,7 +235,7 @@ function accionesClienta(c, citas) {
     await clientas();
   });
   const eliminar = unaVez(async () => {
-    if (!confirm(`¿Eliminar a ${c.nombre}? Se borran sus ${citas.length} cita(s), sus notas y su cuenta. No se puede deshacer.`)) return;
+    if (!confirm(`¿Eliminar a ${nombreAdmin(c)}? Se borran sus ${citas.length} cita(s), sus notas y su cuenta. No se puede deshacer.`)) return;
     await pedir(sb.rpc('eliminar_clienta', { p_clienta: c.id }));
     aviso('Clienta eliminada.');
     await clientas();
@@ -223,12 +251,13 @@ async function ficha(c, todas) {
   const [servicios, tiempos, nota, citas] = await Promise.all([
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
     c ? pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', c.id)) : [],
-    c ? pedir(sb.from('notas_clienta').select('texto').eq('clienta_id', c.id).maybeSingle()) : null,
+    c ? pedir(sb.from('notas_clienta').select('texto, identificador').eq('clienta_id', c.id).maybeSingle()) : null,
     c ? pedir(sb.from('citas').select('*, servicios(nombre)').eq('clienta_id', c.id).order('inicia', { ascending: false })) : [],
   ]);
   const propios = new Map(tiempos.map(t => [t.servicio_id, t.minutos]));
   const [ln, nombre] = campo('Nombre completo', { value: c?.nombre ?? '', required: true, maxLength: 120 });
   const [lpa, pais] = selectorPais(c?.pais);
+  const [li, ident] = campo('Identificador (solo tú lo ves)', { value: nota?.identificador ?? '', maxLength: 60, placeholder: 'Ej.: Loma Linda' });
   const [lt, tel] = campo('WhatsApp', { type: 'tel', value: c?.telefono ?? '', maxLength: 24 });
   const [lc, correo] = campo('Correo', { type: 'email', value: c?.correo ?? '', maxLength: 200 });
   const [lo, notas] = campo('Notas (solo tú las ves en el panel)', { tag: 'textarea', value: nota?.texto ?? '' });
@@ -244,7 +273,7 @@ async function ficha(c, todas) {
   const sinCuenta = todas.filter(x => !x.user_id && x.activa);
   if (c?.user_id && !c.perfilada && sinCuenta.length) {
     const [lv, v] = campo('¿Ya la tenías registrada? Únela con su ficha', { tag: 'select' });
-    v.append(h('option', { value: '' }, 'No, es nueva'), ...sinCuenta.map(x => h('option', { value: x.id }, `${x.nombre} ${x.telefono}`)));
+    v.append(h('option', { value: '' }, 'No, es nueva'), ...sinCuenta.map(x => h('option', { value: x.id }, `${nombreAdmin(x)} ${x.telefono}`)));
     vincular = h('div', { className: 'tarjeta' }, lv, h('button', { type: 'button', onclick: async () => {
       if (!v.value || !confirm('¿Unir esta cuenta con la ficha elegida?')) return;
       await pedir(sb.rpc('vincular_cuenta', { p_ficha_nueva: c.id, p_ficha_existente: v.value }));
@@ -254,6 +283,7 @@ async function ficha(c, todas) {
 
   pintar(
     h('h1', {}, c ? c.nombre : 'Nueva clienta'),
+    nota?.identificador && h('span', { className: 'identificador' }, nota.identificador),
     c && h('p', { className: 'suave' }, `${estadoDe(c)} · registrada el ${fechaLarga(fechaDe(c.creada_en))}`),
     citas.some(x => x.estado === 'no_asistio') && h('p', { className: 'insignia cancelada' },
       `No asistió ${citas.filter(x => x.estado === 'no_asistio').length} vez/veces`),
@@ -265,14 +295,14 @@ async function ficha(c, todas) {
         ? sb.from('clientas').update(datos).eq('id', c.id).select().single()
         : sb.from('clientas').insert(datos).select().single());
       c = guardada; // si algo falla abajo, reintentar no duplica la ficha
-      await pedir(sb.from('notas_clienta').upsert({ clienta_id: c.id, texto: notas.value }));
+      await pedir(sb.from('notas_clienta').upsert({ clienta_id: c.id, texto: notas.value, identificador: ident.value.trim() }));
       const con = duraciones.filter(d => d.e.value !== '');
       const sin = duraciones.filter(d => d.e.value === '').map(d => d.s.id);
       if (con.length) await pedir(sb.from('tiempos_clienta').upsert(con.map(d => ({ clienta_id: c.id, servicio_id: d.s.id, minutos: Number(d.e.value) }))));
       if (sin.length) await pedir(sb.from('tiempos_clienta').delete().eq('clienta_id', c.id).in('servicio_id', sin));
       aviso('Perfil guardado.'); await clientas();
     }) },
-      lpa, ln, lt, lc,
+      lpa, ln, li, lt, lc,
       c?.user_id && h('p', { className: 'suave' }, 'Cambiar este correo no cambia el que usa para entrar a la app.'),
       lti,
       h('label', { className: 'fila', style: 'flex-direction:row' }, habilitada, 'Puede reservar en línea'),
@@ -286,7 +316,7 @@ async function ficha(c, todas) {
         h('strong', {}, x.servicios.nombre),
         h('span', {}, `${fechaLarga(fechaDe(x.inicia))}, ${hora(x.inicia)}`),
         h('span', { className: 'suave' }, ESTADOS_ADMIN[x.estado][0]))))),
-    c && accionesClienta(c, citas),
+    c && accionesClienta({ ...c, notas_clienta: nota }, citas),
     h('button', { onclick: clientas }, 'Volver'));
 }
 
