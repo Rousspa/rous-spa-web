@@ -1,4 +1,4 @@
-import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
+import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, menuManosPies, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
 
 let cuenta, clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
@@ -75,7 +75,7 @@ async function portada() {
       h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
       h('p', { className: 'suave' }, 'Agenda y administra tus citas en segundos.'),
       h('button', { className: 'principal', onclick: reservar }, 'Agendar una cita'),
-      retoque && h('button', { onclick: () => reservar([retoque.id], [], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
+      retoque && h('button', { onclick: () => reservar([retoque.id], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
         `Agendar mi retoque de ${retoque.nombre}`)),
     h('h2', {}, 'Mis próximas citas'),
     !citas.length && h('div', { className: 'tarjeta estado-vacio' },
@@ -151,41 +151,42 @@ function reprogramar(c) {
     h('button', { onclick: portada }, 'Volver'));
 }
 
-// elegidos: ids de servicios (puede ser más de uno); con: ids de extras.
-function reservar(elegidos = [], con = [], inicial) {
-  if (elegidos instanceof Event) elegidos = [];
-  const suyos = elegidos.map(id => servicios.find(s => s.id === id)).filter(Boolean);
-  const mas = extras.filter(x => con.includes(x.id));
-  const minutos = suyos.reduce((t, s) => t + minutosDe(s), 0) + mas.reduce((t, x) => t + x.minutos, 0);
-  const valor = suyos.reduce((t, s) => t + precioDe(s), 0) + mas.reduce((t, x) => t + x.precio, 0);
-  const alternar = (lista, id) => lista.includes(id) ? lista.filter(x => x !== id) : [...lista, id];
-  // El primer servicio va como principal; los demás viajan junto con los extras.
-  const adicionales = [...elegidos.slice(1), ...con];
-  // Se vuelve a dibujar sin perder el lugar en la pantalla.
-  const redibujar = (a, b) => { const y = scrollY; reservar(a, b, inicial); scrollTo(0, y); };
+// iniciales: ids de servicios ya marcados (retoque).
+function reservar(iniciales = [], inicial) {
+  if (iniciales instanceof Event) iniciales = [];
+  let elegidos = iniciales.filter(id => servicios.some(s => s.id === id));
+  let con = [];
+  const resto = h('div', { className: 'lista' });
+  // Todo lo que depende de lo escogido: adicionales, resumen y hora.
+  const dibujar = () => {
+    const suyos = elegidos.map(id => servicios.find(s => s.id === id));
+    if (!suyos.length) return resto.replaceChildren();
+    const mas = extras.filter(x => con.includes(x.id));
+    const minutos = suyos.reduce((t, s) => t + minutosDe(s), 0) + mas.reduce((t, x) => t + x.minutos, 0);
+    const valor = suyos.reduce((t, s) => t + precioDe(s), 0) + mas.reduce((t, x) => t + x.precio, 0);
+    // El primer servicio va como principal; los demás viajan junto con los extras.
+    const adicionales = [...elegidos.slice(1), ...con];
+    resto.replaceChildren(...[
+      extras.length > 0 && h('span', { className: 'suave' }, '¿Algo adicional? (opcional)'),
+      extras.length > 0 && h('div', { className: 'fila' }, extras.map(x =>
+        chip(`${x.nombre}${x.precio ? ` · ${pesos(x.precio)}` : ''}`, con.includes(x.id), () => {
+          con = con.includes(x.id) ? con.filter(id => id !== x.id) : [...con, x.id];
+          const y = scrollY; dibujar(); scrollTo(0, y);
+        }))),
+      h('p', { className: 'suave' }, `${suyos.map(s => s.nombre).join(' + ')}. Tu cita dura ${duracion(minutos)}${valor ? `. Valor aproximado: ${pesos(valor)}` : ''}.`),
+      ...elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: elegidos[0], extrasElegidos: adicionales, inicial, textoBoton: 'Reservar cita',
+        guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: elegidos[0], p_inicia: iso, ...(adicionales.length ? { p_extras: adicionales } : {}) })) }),
+    ].filter(Boolean));
+  };
   pintar(
     h('h1', {}, 'Agendar cita'),
-    h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, '1'), h('h2', {}, 'Elige tus servicios')),
-    h('p', { className: 'suave' }, 'Puedes escoger varios, por ejemplo uno de manos y otro de pies.'),
-    h('div', { className: 'grid-servicios' }, servicios.map(s =>
-      h('button', {
-        type: 'button',
-        className: 'tarjeta-servicio',
-        'aria-pressed': String(elegidos.includes(s.id)),
-        onclick: () => redibujar(alternar(elegidos, s.id), con),
-      },
-        h('strong', {}, s.nombre),
-        h('span', { className: 'duracion' }, duracion(minutosDe(s))),
-        precioDe(s) > 0 && h('span', { className: 'suave' }, pesos(precioDe(s)))))),
-    suyos.length > 0 && extras.length > 0 && h('div', { className: 'lista' },
-      h('span', { className: 'suave' }, '¿Algo adicional? (opcional)'),
-      h('div', { className: 'fila' }, extras.map(x =>
-        chip(`${x.nombre}${x.precio ? ` · ${pesos(x.precio)}` : ''}`, con.includes(x.id), () => redibujar(elegidos, alternar(con, x.id)))))),
-    suyos.length > 0 && h('p', { className: 'suave' },
-      `${suyos.map(s => s.nombre).join(' + ')}. Tu cita dura ${duracion(minutos)}${valor ? `. Valor aproximado: ${pesos(valor)}` : ''}.`),
-    suyos.length > 0 && elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: elegidos[0], extrasElegidos: adicionales, inicial, textoBoton: 'Reservar cita',
-      guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: elegidos[0], p_inicia: iso, ...(adicionales.length ? { p_extras: adicionales } : {}) })) }),
+    h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, '1'), h('h2', {}, '¿Manos, pies o los dos?')),
+    menuManosPies({ servicios, elegidos, alCambiar: ids => { elegidos = ids; dibujar(); }, detalle: s => [
+      h('span', { className: 'duracion' }, duracion(minutosDe(s))),
+      precioDe(s) > 0 && h('span', { className: 'suave' }, pesos(precioDe(s)))] }),
+    resto,
     h('button', { onclick: portada }, 'Volver'));
+  dibujar();
 }
 
 arrancar({ permitirRegistro: true, alEntrar: inicio });

@@ -932,3 +932,11 @@ button.discreto { border: none; background: transparent; color: var(--rosa-spa-o
 /* Los avisos siempre por encima del de nueva versión */
 #aviso { z-index: 50; }
 body:has(#nueva-version) #aviso { bottom: calc(146px + env(safe-area-inset-bottom)); }
+
+/* Menús de Manos y Pies */
+.zonas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button.zona { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; border-radius: 18px; padding: 14px 8px; min-width: 0; text-align: center; }
+button.zona .icono { font-size: 34px; line-height: 1.1; }
+button.zona .suave { font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
+button.zona.con { border: 2px solid var(--rosa-spa-oscuro); }
+button.zona[aria-expanded="true"] { background: var(--rosa-claro, #f8e2dd); }

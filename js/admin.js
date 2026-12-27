@@ -1,4 +1,4 @@
-import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
+import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
 import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 // El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
@@ -286,8 +286,8 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
     if (!x) buscar.value = '';
     // Se propone el último servicio de esa clienta.
     const ultimo = x && recientes.find(r => r.clienta_id === x.id)?.servicio_id;
-    if (ultimo && !elegidos.size && ss.some(v => v.id === ultimo)) elegidos.add(ultimo);
-    pintarChips();
+    if (ultimo && !elegidos.length && ss.some(v => v.id === ultimo)) elegidos = [ultimo];
+    pintarServicios();
     buscarClienta();
     cambiar();
   };
@@ -312,24 +312,29 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
   }
   buscar.addEventListener('input', buscarClienta);
   const zona = h('div');
-  const elegidos = new Set(ss.some(x => x.id === servicioId) ? [servicioId] : []);
+  let elegidos = ss.some(x => x.id === servicioId) ? [servicioId] : [];
   const con = new Set();
-  const chipsServicios = h('div', { className: 'fila' });
+  const menu = h('div');
   const chipsExtras = h('div', { className: 'fila' });
-  const alternar = (grupo, id) => { if (!grupo.delete(id)) grupo.add(id); pintarChips(); cambiar(); };
-  const pintarChips = () => {
-    chipsServicios.replaceChildren(...ss.map(x => chip(x.nombre, elegidos.has(x.id), () => alternar(elegidos, x.id))));
-    chipsExtras.replaceChildren(...xs.map(x => chip(`+ ${x.nombre}`, con.has(x.id), () => alternar(con, x.id))));
+  const pintarServicios = () => {
+    menu.replaceChildren(menuManosPies({ servicios: ss, elegidos, alCambiar: ids => { elegidos = ids; cambiar(); },
+      detalle: x => h('span', { className: 'duracion' }, duracion(x.minutos_base)) }));
+    pintarExtras();
   };
+  const pintarExtras = () => chipsExtras.replaceChildren(...xs.map(x => chip(`+ ${x.nombre}`, con.has(x.id), () => {
+    if (!con.delete(x.id)) con.add(x.id);
+    pintarExtras();
+    cambiar();
+  })));
   const cambiar = () => {
     const [principal, ...otros] = elegidos;
     const mas = [...otros, ...con];
     zona.replaceChildren(...(elegida && principal ? [formularioHora({ servicioId: principal, extras: mas, clientaId: elegida.id, textoBoton: 'Agendar', horaFija,
       guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: principal, p_inicia: iso, p_clienta: elegida.id, ...(mas.length ? { p_extras: mas } : {}) })) })]
-      : elegida ? [h('p', { className: 'suave' }, 'Toca uno o varios servicios.')] : []));
+      : elegida ? [h('p', { className: 'suave' }, 'Toca Manos o Pies y escoge el servicio.')] : []));
   };
   elegir(cs.find(x => x.id === clientaId) ?? null);
-  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, h('span', { className: 'suave' }, 'Servicios'), chipsServicios, chipsExtras, zona, h('button', { onclick: agenda }, 'Volver'));
+  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, menu, chipsExtras, zona, h('button', { onclick: agenda }, 'Volver'));
 }
 
 const FILTROS = {
@@ -645,11 +650,14 @@ async function ajustes() {
     const [ln, n] = campo('Nombre', { value: s?.nombre ?? '', required: true });
     const [lm, m] = campo('Minutos', { type: 'number', min: 5, max: 480, step: 5, value: s?.minutos_base ?? 60, required: true });
     const [lp, p] = campoDinero('Precio (0 = no mostrar)', { value: s?.precio ?? 0 });
+    const [lz, z] = campo('Sale en el menú de', { tag: 'select' });
+    z.append(...[['manos', '🖐 Manos'], ['pies', '🦶 Pies'], ['ambos', 'Manos y pies']].map(([v, t]) => h('option', { value: v }, t)));
+    z.value = s?.zona ?? 'manos';
     const activo = h('input', { type: 'checkbox', checked: s?.activo ?? true });
     const formulario = h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
-      const datos = { nombre: n.value.trim(), minutos_base: Number(m.value), precio: dinero(p), activo: activo.checked };
+      const datos = { nombre: n.value.trim(), minutos_base: Number(m.value), precio: dinero(p), zona: z.value, activo: activo.checked };
       await guardar(s ? sb.from('servicios').update(datos).eq('id', s.id) : sb.from('servicios').insert(datos));
-    }) }, ln, lm, lp, h('label', { className: 'fila', style: 'flex-direction:row' }, activo, 'Disponible'),
+    }) }, ln, lm, lp, lz, h('label', { className: 'fila', style: 'flex-direction:row' }, activo, 'Disponible'),
       h('button', { className: 'principal' }, s ? 'Guardar' : 'Agregar servicio'));
     return s ? h('details', { className: 'servicio' }, h('summary', {},
       h('span', { className: 'crece' }, `${s.nombre}${s.activo ? '' : ' (no disponible)'}`),

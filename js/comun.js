@@ -127,6 +127,37 @@ export function selectorDeHora({ servicioId, extras = [], clientaId = null, igno
   return h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, cal, horas);
 }
 
+// Escoger servicios por Manos y Pies: cada botón abre su menú y se puede uno de cada uno.
+// Si el mismo servicio se marca en los dos, se cobra una sola vez.
+export function menuManosPies({ servicios, elegidos = [], detalle, alCambiar }) {
+  const ZONAS = [['manos', '🖐', 'Manos'], ['pies', '🦶', 'Pies']];
+  const sel = {};
+  for (const id of elegidos) {
+    const s = servicios.find(x => x.id === id);
+    if (s) sel[s.zona === 'pies' || (s.zona === 'ambos' && sel.manos) ? 'pies' : 'manos'] = id;
+  }
+  let abierto = null;
+  const caja = h('div', { className: 'lista' });
+  const ids = () => [...new Set([sel.manos, sel.pies].filter(Boolean))];
+  const dibujar = () => caja.replaceChildren(
+    h('div', { className: 'zonas' }, ZONAS.map(([zona, icono, nombre]) => {
+      const s = servicios.find(x => x.id === sel[zona]);
+      return h('button', { type: 'button', className: `zona${s ? ' con' : ''}`, 'aria-expanded': String(abierto === zona),
+        onclick: () => { abierto = abierto === zona ? null : zona; dibujar(); } },
+        h('span', { className: 'icono', 'aria-hidden': 'true' }, icono), h('strong', {}, nombre),
+        h('span', { className: 'suave' }, s ? s.nombre : 'Toca para escoger'));
+    })),
+    ...(abierto ? [h('div', { className: 'grid-servicios' }, servicios.filter(s => s.zona === abierto || s.zona === 'ambos' || !s.zona).map(s =>
+      h('button', { type: 'button', className: 'tarjeta-servicio', 'aria-pressed': String(sel[abierto] === s.id), onclick: () => {
+        sel[abierto] = sel[abierto] === s.id ? null : s.id;
+        abierto = null;
+        dibujar();
+        alCambiar(ids());
+      } }, h('strong', {}, s.nombre), detalle?.(s))))] : []));
+  dibujar();
+  return caja;
+}
+
 export function campo(texto, props) {
   const entrada = h(props.tag || 'input', { ...props, tag: null });
   return [h('label', {}, texto, entrada), entrada];
