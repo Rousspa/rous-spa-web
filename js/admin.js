@@ -182,7 +182,7 @@ const ESTADOS_ADMIN = { pendiente: ['Pendiente', 'pendiente'], confirmada: ['Con
 
 // Abre WhatsApp con el mensaje escrito y deja anotado que ya se recordó.
 function enlaceRecordatorio(c) {
-  const texto = `Hola ${c.clientas.nombre}, te recordamos tu cita en Rous Spa: ${fechaLarga(fechaDe(c.inicia))} a las ${hora(c.inicia)} (${c.servicios.nombre}). Si necesitas cambiarla, avísanos.`;
+  const texto = `Hola ${c.clientas.nombre}, te recordamos tu cita en Rous Spa: ${fechaLarga(fechaDe(c.inicia))} a las ${hora(c.inicia)} (${detalleServicio(c)}). Si necesitas cambiarla, avísanos.`;
   const url = enlaceWhatsApp(c.clientas.telefono, texto);
   return url && h('a', { className: 'link-wa', href: url, target: '_blank', rel: 'noopener', onclick: async () => {
     await pedir(sb.from('citas').update({ recordatorio_enviado_en: new Date().toISOString() }).eq('id', c.id));
@@ -255,7 +255,7 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
   marcar('Agenda');
   const [cs, ss, xs, recientes] = await Promise.all([
     pedir(sb.from('clientas').select('id, nombre, telefono, notas_clienta(identificador)').eq('activa', true).order('nombre')),
-    pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
+    pedir(sb.from('servicios').select('*').eq('activo', true).order('orden').order('nombre')),
     pedir(sb.from('extras').select('*').eq('activo', true).order('nombre')),
     pedir(sb.from('citas').select('clienta_id, servicio_id').order('inicia', { ascending: false }).limit(60)),
   ]);
@@ -286,7 +286,8 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
     if (!x) buscar.value = '';
     // Se propone el último servicio de esa clienta.
     const ultimo = x && recientes.find(r => r.clienta_id === x.id)?.servicio_id;
-    if (ultimo && !servicioId && ss.some(v => v.id === ultimo)) s.value = ultimo;
+    if (ultimo && !elegidos.size && ss.some(v => v.id === ultimo)) elegidos.add(ultimo);
+    pintarChips();
     buscarClienta();
     cambiar();
   };
@@ -310,23 +311,25 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
       h('button', { type: 'button', onclick: buscarClienta }, 'Volver a buscar')));
   }
   buscar.addEventListener('input', buscarClienta);
-  const [ls, s] = campo('Servicio', { tag: 'select' });
-  s.append(...ss.map(x => h('option', { value: x.id }, x.nombre)));
   const zona = h('div');
+  const elegidos = new Set(ss.some(x => x.id === servicioId) ? [servicioId] : []);
   const con = new Set();
+  const chipsServicios = h('div', { className: 'fila' });
   const chipsExtras = h('div', { className: 'fila' });
-  const pintarExtras = () => chipsExtras.replaceChildren(...xs.map(x => chip(`+ ${x.nombre}`, con.has(x.id), () => {
-    if (!con.delete(x.id)) con.add(x.id);
-    pintarExtras();
-    cambiar();
-  })));
-  const cambiar = () => zona.replaceChildren(...(elegida ? [formularioHora({ servicioId: s.value, extras: [...con], clientaId: elegida.id, textoBoton: 'Agendar', horaFija,
-    guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: s.value, p_inicia: iso, p_clienta: elegida.id, ...(con.size ? { p_extras: [...con] } : {}) })) })] : []));
-  s.addEventListener('change', cambiar);
-  if (ss.some(x => x.id === servicioId)) s.value = servicioId;
-  pintarExtras();
+  const alternar = (grupo, id) => { if (!grupo.delete(id)) grupo.add(id); pintarChips(); cambiar(); };
+  const pintarChips = () => {
+    chipsServicios.replaceChildren(...ss.map(x => chip(x.nombre, elegidos.has(x.id), () => alternar(elegidos, x.id))));
+    chipsExtras.replaceChildren(...xs.map(x => chip(`+ ${x.nombre}`, con.has(x.id), () => alternar(con, x.id))));
+  };
+  const cambiar = () => {
+    const [principal, ...otros] = elegidos;
+    const mas = [...otros, ...con];
+    zona.replaceChildren(...(elegida && principal ? [formularioHora({ servicioId: principal, extras: mas, clientaId: elegida.id, textoBoton: 'Agendar', horaFija,
+      guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: principal, p_inicia: iso, p_clienta: elegida.id, ...(mas.length ? { p_extras: mas } : {}) })) })]
+      : elegida ? [h('p', { className: 'suave' }, 'Toca uno o varios servicios.')] : []));
+  };
   elegir(cs.find(x => x.id === clientaId) ?? null);
-  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, ls, chipsExtras, zona, h('button', { onclick: agenda }, 'Volver'));
+  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, h('span', { className: 'suave' }, 'Servicios'), chipsServicios, chipsExtras, zona, h('button', { onclick: agenda }, 'Volver'));
 }
 
 const FILTROS = {
@@ -433,7 +436,7 @@ function accionesClienta(c, citas) {
 
 async function ficha(c, todas) {
   const [servicios, tiempos, nota, citas, precios] = await Promise.all([
-    pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
+    pedir(sb.from('servicios').select('*').eq('activo', true).order('orden').order('nombre')),
     c ? pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', c.id)) : [],
     c ? pedir(sb.from('notas_clienta').select('texto, identificador').eq('clienta_id', c.id).maybeSingle()) : null,
     c ? pedir(sb.from('citas').select('*, servicios(nombre)').eq('clienta_id', c.id).order('inicia', { ascending: false })) : [],
@@ -617,7 +620,7 @@ async function ajustes() {
   marcar('Ajustes');
   const [reglas, servicios, horarios, cerrados, bloqueos, extras] = await Promise.all([
     pedir(sb.from('ajustes').select('*').single()),
-    pedir(sb.from('servicios').select('*').order('minutos_base')),
+    pedir(sb.from('servicios').select('*').order('orden').order('nombre')),
     pedir(sb.from('horarios').select('*').order('dia_semana').order('abre')),
     pedir(sb.from('dias_cerrados').select('*').gte('fecha', hoy()).order('fecha')),
     pedir(sb.from('bloqueos').select('*').gte('termina', new Date().toISOString()).order('inicia')),

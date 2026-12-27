@@ -16,7 +16,7 @@ async function inicio(user) {
   let propios;
   [ajustes, servicios, filas, esAdmin, atencion, extras, propios] = await Promise.all([
     pedir(sb.from('ajustes').select('*').single()),
-    pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
+    pedir(sb.from('servicios').select('*').eq('activo', true).order('orden').order('nombre')),
     pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', clienta.id)),
     pedir(sb.rpc('soy_admin')),
     pedir(sb.rpc('calendario_atencion')),
@@ -30,6 +30,7 @@ async function inicio(user) {
   await portada();
 }
 
+const detalle = c => [c.servicios.nombre, ...(c.cita_extras ?? []).map(x => x.nombre)].join(' + ');
 const fecha = c => `${fechaLarga(fechaDe(c.inicia))}, ${hora(c.inicia)} a ${hora(c.termina)}`;
 const enlaceAdmin = () => esAdmin && h('a', { href: 'admin.html' }, 'Ir a mi panel de administración');
 const cerrado = f => !atencion.dias_semana.includes(new Date(f + 'T12:00:00Z').getUTCDay()) || atencion.cerrados.includes(f);
@@ -51,7 +52,7 @@ async function portada() {
         h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
         h('p', { className: 'suave' }, 'Tu cuenta está inactiva. Escríbele a Alejandra para volver a reservar.')),
       citas.map(c => h('div', { className: 'tarjeta' },
-        h('strong', {}, c.servicios.nombre), h('span', {}, fecha(c)),
+        h('strong', {}, detalle(c)), h('span', {}, fecha(c)),
         puedeCambiar(c) && h('button', { className: 'peligro-suave', onclick: () => cancelar(c) }, 'Cancelar'))),
       botonWhatsApp(), enlaceAdmin());
   }
@@ -74,20 +75,19 @@ async function portada() {
       h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
       h('p', { className: 'suave' }, 'Agenda y administra tus citas en segundos.'),
       h('button', { className: 'principal', onclick: reservar }, 'Agendar una cita'),
-      retoque && h('button', { onclick: () => reservar(retoque, [], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
+      retoque && h('button', { onclick: () => reservar([retoque.id], [], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
         `Agendar mi retoque de ${retoque.nombre}`)),
     h('h2', {}, 'Mis próximas citas'),
     !citas.length && h('div', { className: 'tarjeta estado-vacio' },
       h('p', { className: 'suave' }, 'Todavía no tienes citas programadas.')),
     citas.map(c => h('div', { className: `tarjeta tarjeta-cita estado-${c.estado}` },
       h('div', { className: 'cita-cabecera' },
-        h('strong', { className: 'cita-hora' }, c.servicios.nombre),
+        h('strong', { className: 'cita-hora' }, detalle(c)),
         h('span', { className: `insignia ${claseEstado[c.estado] || ''}` }, estados[c.estado])),
       h('span', { className: 'cita-detalle' }, fecha(c)),
-      c.cita_extras?.length > 0 && h('span', { className: 'suave' }, `Con ${c.cita_extras.map(x => x.nombre).join(', ')}`),
       c.precio > 0 && h('span', { className: 'suave' }, `Valor aproximado: ${pesos(c.precio)}`),
       h('button', { onclick: () => descargarEvento({ id: c.id, inicia: c.inicia, termina: c.termina,
-        titulo: `Rous Spa: ${c.servicios.nombre}` }) }, 'Guardar en mi calendario'),
+        titulo: `Rous Spa: ${detalle(c)}` }) }, 'Guardar en mi calendario'),
       puedeCambiar(c)
         ? h('div', { className: 'fila' },
             h('button', { className: 'crece', onclick: () => reprogramar(c) }, 'Cambiar hora'),
@@ -145,39 +145,46 @@ function elegirHora({ titulo, paso = null, extrasElegidos = [], inicial, servici
 function reprogramar(c) {
   pintar(
     h('h1', {}, 'Cambiar hora'),
-    h('p', {}, `${c.servicios.nombre}, hoy programada para el ${fecha(c)}.`),
+    h('p', {}, `${detalle(c)}, hoy programada para el ${fecha(c)}.`),
     elegirHora({ titulo: 'Nueva fecha y hora', servicioId: c.servicio_id, ignorar: c.id, textoBoton: 'Guardar cambio',
       guardar: iso => pedir(sb.rpc('reprogramar_cita', { p_cita: c.id, p_inicia: iso })) }),
     h('button', { onclick: portada }, 'Volver'));
 }
 
-function reservar(servicio = null, con = [], inicial) {
-  if (servicio instanceof Event) servicio = null;
-  const elegidos = extras.filter(x => con.includes(x.id));
-  const minutos = servicio ? minutosDe(servicio) + elegidos.reduce((t, x) => t + x.minutos, 0) : 0;
-  const valor = servicio ? precioDe(servicio) + elegidos.reduce((t, x) => t + x.precio, 0) : 0;
-  const cambiar = id => reservar(servicio, con.includes(id) ? con.filter(x => x !== id) : [...con, id], inicial);
+// elegidos: ids de servicios (puede ser más de uno); con: ids de extras.
+function reservar(elegidos = [], con = [], inicial) {
+  if (elegidos instanceof Event) elegidos = [];
+  const suyos = elegidos.map(id => servicios.find(s => s.id === id)).filter(Boolean);
+  const mas = extras.filter(x => con.includes(x.id));
+  const minutos = suyos.reduce((t, s) => t + minutosDe(s), 0) + mas.reduce((t, x) => t + x.minutos, 0);
+  const valor = suyos.reduce((t, s) => t + precioDe(s), 0) + mas.reduce((t, x) => t + x.precio, 0);
+  const alternar = (lista, id) => lista.includes(id) ? lista.filter(x => x !== id) : [...lista, id];
+  // El primer servicio va como principal; los demás viajan junto con los extras.
+  const adicionales = [...elegidos.slice(1), ...con];
+  // Se vuelve a dibujar sin perder el lugar en la pantalla.
+  const redibujar = (a, b) => { const y = scrollY; reservar(a, b, inicial); scrollTo(0, y); };
   pintar(
     h('h1', {}, 'Agendar cita'),
-    h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, '1'), h('h2', {}, 'Elige tu servicio')),
+    h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, '1'), h('h2', {}, 'Elige tus servicios')),
+    h('p', { className: 'suave' }, 'Puedes escoger varios, por ejemplo uno de manos y otro de pies.'),
     h('div', { className: 'grid-servicios' }, servicios.map(s =>
       h('button', {
         type: 'button',
         className: 'tarjeta-servicio',
-        'aria-pressed': String(s.id === servicio?.id),
-        onclick: () => reservar(s, con, inicial),
+        'aria-pressed': String(elegidos.includes(s.id)),
+        onclick: () => redibujar(alternar(elegidos, s.id), con),
       },
         h('strong', {}, s.nombre),
         h('span', { className: 'duracion' }, duracion(minutosDe(s))),
         precioDe(s) > 0 && h('span', { className: 'suave' }, pesos(precioDe(s)))))),
-    servicio && extras.length > 0 && h('div', { className: 'lista' },
+    suyos.length > 0 && extras.length > 0 && h('div', { className: 'lista' },
       h('span', { className: 'suave' }, '¿Algo adicional? (opcional)'),
       h('div', { className: 'fila' }, extras.map(x =>
-        chip(`${x.nombre}${x.precio ? ` · ${pesos(x.precio)}` : ''}`, con.includes(x.id), () => cambiar(x.id))))),
-    servicio && (elegidos.length > 0 || valor > 0) && h('p', { className: 'suave' },
-      `Tu cita dura ${duracion(minutos)}${valor ? `. Valor aproximado: ${pesos(valor)}` : ''}.`),
-    servicio && elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: servicio.id, extrasElegidos: con, inicial, textoBoton: 'Reservar cita',
-      guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: servicio.id, p_inicia: iso, ...(con.length ? { p_extras: con } : {}) })) }),
+        chip(`${x.nombre}${x.precio ? ` · ${pesos(x.precio)}` : ''}`, con.includes(x.id), () => redibujar(elegidos, alternar(con, x.id)))))),
+    suyos.length > 0 && h('p', { className: 'suave' },
+      `${suyos.map(s => s.nombre).join(' + ')}. Tu cita dura ${duracion(minutos)}${valor ? `. Valor aproximado: ${pesos(valor)}` : ''}.`),
+    suyos.length > 0 && elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: elegidos[0], extrasElegidos: adicionales, inicial, textoBoton: 'Reservar cita',
+      guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: elegidos[0], p_inicia: iso, ...(adicionales.length ? { p_extras: adicionales } : {}) })) }),
     h('button', { onclick: portada }, 'Volver'));
 }
 
