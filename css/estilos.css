@@ -908,3 +908,10 @@ button.evento:active:not(:disabled) { transform: none; }
 button.evento.arrastrando { z-index: 6; box-shadow: 0 8px 22px rgba(47, 18, 12, 0.3); cursor: grabbing; }
 .semana button.evento { font-size: 10px; padding: 2px; word-break: break-word; }
 .semana button.evento b { font-size: 9.5px; }
+
+/* Atajos de clienta y caja */
+.bloque-clienta { display: flex; flex-direction: column; gap: 6px; }
+.atajos { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.atajos button, .atajos a.link-wa { min-height: 40px; padding: 4px 16px; align-self: center; }
+.total { font: 700 34px/1.1 'Cormorant Garamond', Georgia, serif; }
+.pestanas button { padding-left: 4px; padding-right: 4px; }

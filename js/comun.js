@@ -53,6 +53,7 @@ export const hoy = () => fechaDe(Date.now());
 export const hora = iso => new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 export const fechaLarga = f => new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(f + 'T12:00:00Z'));
 export const duracion = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+export const pesos = n => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n);
 // Colombia no cambia de hora: siempre UTC-5.
 export const instante = (fecha, hhmm) => new Date(`${fecha}T${hhmm.slice(0, 5)}:00-05:00`).toISOString();
 
@@ -90,7 +91,7 @@ export function calendario({ elegido, marcados = new Set(), desde, hasta, cerrad
 }
 
 // Servicio + calendario + horas libres. Sirve para reservar y para reprogramar.
-export function selectorDeHora({ servicioId, clientaId = null, ignorar = null, hasta, inicial = hoy(), cerrado, alElegir, alCambiarDia }) {
+export function selectorDeHora({ servicioId, extras = [], clientaId = null, ignorar = null, hasta, inicial = hoy(), cerrado, alElegir, alCambiarDia }) {
   const horas = h('div', { className: 'grid-horas' });
   let turno = 0;
   const cargar = async fecha => {
@@ -100,7 +101,7 @@ export function selectorDeHora({ servicioId, clientaId = null, ignorar = null, h
     alCambiarDia?.(fecha);
     let libres;
     try {
-      libres = await pedir(sb.rpc('horas_disponibles', { p_servicio: servicioId, p_fecha: fecha, p_clienta: clientaId, p_ignorar: ignorar }));
+      libres = await pedir(sb.rpc('horas_disponibles', { p_servicio: servicioId, p_fecha: fecha, p_clienta: clientaId, p_ignorar: ignorar, ...(extras.length ? { p_extras: extras } : {}) }));
     } catch {
       if (mio === turno) horas.replaceChildren(h('button', { type: 'button', onclick: () => cargar(fecha) }, 'No se pudo cargar. Reintentar'));
       return;

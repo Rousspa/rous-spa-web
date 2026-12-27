@@ -1,6 +1,6 @@
-import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez, descargarEvento } from './comun.js';
+import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez, descargarEvento, pesos } from './comun.js';
 
-let clienta, ajustes, servicios, tiempos, hasta, esAdmin, atencion;
+let clienta, ajustes, servicios, extras, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
 const minutosDe = s => tiempos.get(s.id) ?? s.minutos_base;
 
@@ -8,12 +8,13 @@ async function inicio(user) {
   clienta = await pedir(sb.from('clientas').select('*').eq('user_id', user.id).maybeSingle());
   if (!clienta) return pintar(h('p', {}, 'No encontramos tu ficha. Escríbele a Alejandra.'), h('button', { onclick: () => sb.auth.signOut() }, 'Salir'));
   let filas;
-  [ajustes, servicios, filas, esAdmin, atencion] = await Promise.all([
+  [ajustes, servicios, filas, esAdmin, atencion, extras] = await Promise.all([
     pedir(sb.from('ajustes').select('*').single()),
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
     pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', clienta.id)),
     pedir(sb.rpc('soy_admin')),
     pedir(sb.rpc('calendario_atencion')),
+    pedir(sb.from('extras').select('*').eq('activo', true).order('nombre')),
   ]);
   tiempos = new Map(filas.map(t => [t.servicio_id, t.minutos]));
   const limite = new Date(Date.now() + ajustes.dias_anticipacion * 864e5);
@@ -30,7 +31,7 @@ const puedeCambiar = c => ['pendiente', 'confirmada'].includes(c.estado) && new 
 
 const claseEstado = { confirmada: 'ok', pendiente: 'pendiente', cancelada: 'cancelada', atendida: 'atendida' };
 
-const citasProximas = () => pedir(sb.from('citas').select('*, servicios(nombre)').eq('clienta_id', clienta.id)
+const citasProximas = () => pedir(sb.from('citas').select('*, servicios(nombre), cita_extras(nombre)').eq('clienta_id', clienta.id)
   .gte('termina', new Date().toISOString()).in('estado', ['pendiente', 'confirmada']).order('inicia'));
 
 async function portada() {
@@ -56,11 +57,17 @@ async function portada() {
       botonWhatsApp(), misDatos(), enlaceAdmin());
   }
   const citas = await citasProximas();
+  // Último servicio hecho, para ofrecer el retoque.
+  const [ultima] = await pedir(sb.from('citas').select('inicia, servicio_id').eq('clienta_id', clienta.id)
+    .lt('termina', new Date().toISOString()).in('estado', ['confirmada', 'atendida']).order('inicia', { ascending: false }).limit(1));
+  const retoque = ultima && !citas.length && servicios.find(s => s.id === ultima.servicio_id);
   pintar(
     h('section', { className: 'hero-bienvenida' },
       h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
       h('p', { className: 'suave' }, 'Agenda y administra tus citas en segundos.'),
-      h('button', { className: 'principal', onclick: reservar }, 'Agendar una cita')),
+      h('button', { className: 'principal', onclick: reservar }, 'Agendar una cita'),
+      retoque && h('button', { onclick: () => reservar(retoque, [], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
+        `Agendar mi retoque de ${retoque.nombre}`)),
     h('h2', {}, 'Mis próximas citas'),
     !citas.length && h('div', { className: 'tarjeta estado-vacio' },
       h('p', { className: 'suave' }, 'Todavía no tienes citas programadas.')),
@@ -69,6 +76,8 @@ async function portada() {
         h('strong', { className: 'cita-hora' }, c.servicios.nombre),
         h('span', { className: `insignia ${claseEstado[c.estado] || ''}` }, estados[c.estado])),
       h('span', { className: 'cita-detalle' }, fecha(c)),
+      c.cita_extras?.length > 0 && h('span', { className: 'suave' }, `Con ${c.cita_extras.map(x => x.nombre).join(', ')}`),
+      c.precio > 0 && h('span', { className: 'suave' }, `Valor aproximado: ${pesos(c.precio)}`),
       h('button', { onclick: () => descargarEvento({ id: c.id, inicia: c.inicia, termina: c.termina,
         titulo: `Rous Spa: ${c.servicios.nombre}` }) }, 'Guardar en mi calendario'),
       puedeCambiar(c)
@@ -101,7 +110,7 @@ async function cancelar(c) {
 }
 
 // Pantalla común para elegir hora, confirmar y guardar.
-function elegirHora({ titulo, paso = null, servicioId, ignorar, textoBoton, guardar }) {
+function elegirHora({ titulo, paso = null, extrasElegidos = [], inicial, servicioId, ignorar, textoBoton, guardar }) {
   let elegida = null;
   const resumen = h('span', { className: 'resumen-fecha' });
   const boton = h('button', { className: 'principal', disabled: true, onclick: async () => {
@@ -115,7 +124,7 @@ function elegirHora({ titulo, paso = null, servicioId, ignorar, textoBoton, guar
     paso
       ? h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, String(paso)), h('h2', {}, titulo))
       : h('h2', {}, titulo),
-    selectorDeHora({ servicioId, ignorar, hasta, cerrado, alElegir: iso => {
+    selectorDeHora({ servicioId, extras: extrasElegidos, ...(inicial ? { inicial: inicial > hasta ? hasta : inicial } : {}), ignorar, hasta, cerrado, alElegir: iso => {
       elegida = iso;
       boton.disabled = !iso;
       resumen.textContent = iso ? `${fechaLarga(fechaDe(iso))} · ${hora(iso)}` : '';
@@ -133,8 +142,12 @@ function reprogramar(c) {
     h('button', { onclick: portada }, 'Volver'));
 }
 
-function reservar(servicio = null) {
+function reservar(servicio = null, con = [], inicial) {
   if (servicio instanceof Event) servicio = null;
+  const elegidos = extras.filter(x => con.includes(x.id));
+  const minutos = servicio ? minutosDe(servicio) + elegidos.reduce((t, x) => t + x.minutos, 0) : 0;
+  const valor = servicio ? servicio.precio + elegidos.reduce((t, x) => t + x.precio, 0) : 0;
+  const cambiar = id => reservar(servicio, con.includes(id) ? con.filter(x => x !== id) : [...con, id], inicial);
   pintar(
     h('h1', {}, 'Agendar cita'),
     h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, '1'), h('h2', {}, 'Elige tu servicio')),
@@ -143,12 +156,19 @@ function reservar(servicio = null) {
         type: 'button',
         className: 'tarjeta-servicio',
         'aria-pressed': String(s.id === servicio?.id),
-        onclick: () => reservar(s),
+        onclick: () => reservar(s, con, inicial),
       },
         h('strong', {}, s.nombre),
-        h('span', { className: 'duracion' }, duracion(minutosDe(s)))))),
-    servicio && elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: servicio.id, textoBoton: 'Reservar cita',
-      guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: servicio.id, p_inicia: iso })) }),
+        h('span', { className: 'duracion' }, duracion(minutosDe(s))),
+        s.precio > 0 && h('span', { className: 'suave' }, pesos(s.precio))))),
+    servicio && extras.length > 0 && h('div', { className: 'lista' },
+      h('span', { className: 'suave' }, '¿Algo adicional? (opcional)'),
+      h('div', { className: 'fila' }, extras.map(x =>
+        chip(`${x.nombre}${x.precio ? ` · ${pesos(x.precio)}` : ''}`, con.includes(x.id), () => cambiar(x.id))))),
+    servicio && (elegidos.length > 0 || valor > 0) && h('p', { className: 'suave' },
+      `Tu cita dura ${duracion(minutos)}${valor ? `. Valor aproximado: ${pesos(valor)}` : ''}.`),
+    servicio && elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: servicio.id, extrasElegidos: con, inicial, textoBoton: 'Reservar cita',
+      guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: servicio.id, p_inicia: iso, ...(con.length ? { p_extras: con } : {}) })) }),
     h('button', { onclick: portada }, 'Volver'));
 }
 
