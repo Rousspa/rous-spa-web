@@ -1,21 +1,25 @@
 import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez, descargarEvento, pesos } from './comun.js';
 
-let clienta, ajustes, servicios, extras, tiempos, hasta, esAdmin, atencion;
+let clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
 const minutosDe = s => tiempos.get(s.id) ?? s.minutos_base;
+const precioDe = s => precios.get(s.id) ?? s.precio;
 
 async function inicio(user) {
   clienta = await pedir(sb.from('clientas').select('*').eq('user_id', user.id).maybeSingle());
   if (!clienta) return pintar(h('p', {}, 'No encontramos tu ficha. Escríbele a Alejandra.'), h('button', { onclick: () => sb.auth.signOut() }, 'Salir'));
   let filas;
-  [ajustes, servicios, filas, esAdmin, atencion, extras] = await Promise.all([
+  let propios;
+  [ajustes, servicios, filas, esAdmin, atencion, extras, propios] = await Promise.all([
     pedir(sb.from('ajustes').select('*').single()),
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
     pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', clienta.id)),
     pedir(sb.rpc('soy_admin')),
     pedir(sb.rpc('calendario_atencion')),
     pedir(sb.from('extras').select('*').eq('activo', true).order('nombre')),
+    pedir(sb.from('precios_clienta').select('*').eq('clienta_id', clienta.id)),
   ]);
+  precios = new Map(propios.map(p => [p.servicio_id, p.precio]));
   tiempos = new Map(filas.map(t => [t.servicio_id, t.minutos]));
   const limite = new Date(Date.now() + ajustes.dias_anticipacion * 864e5);
   hasta = fechaDe(limite);
@@ -146,7 +150,7 @@ function reservar(servicio = null, con = [], inicial) {
   if (servicio instanceof Event) servicio = null;
   const elegidos = extras.filter(x => con.includes(x.id));
   const minutos = servicio ? minutosDe(servicio) + elegidos.reduce((t, x) => t + x.minutos, 0) : 0;
-  const valor = servicio ? servicio.precio + elegidos.reduce((t, x) => t + x.precio, 0) : 0;
+  const valor = servicio ? precioDe(servicio) + elegidos.reduce((t, x) => t + x.precio, 0) : 0;
   const cambiar = id => reservar(servicio, con.includes(id) ? con.filter(x => x !== id) : [...con, id], inicial);
   pintar(
     h('h1', {}, 'Agendar cita'),
@@ -160,7 +164,7 @@ function reservar(servicio = null, con = [], inicial) {
       },
         h('strong', {}, s.nombre),
         h('span', { className: 'duracion' }, duracion(minutosDe(s))),
-        s.precio > 0 && h('span', { className: 'suave' }, pesos(s.precio))))),
+        precioDe(s) > 0 && h('span', { className: 'suave' }, pesos(precioDe(s)))))),
     servicio && extras.length > 0 && h('div', { className: 'lista' },
       h('span', { className: 'suave' }, '¿Algo adicional? (opcional)'),
       h('div', { className: 'fila' }, extras.map(x =>

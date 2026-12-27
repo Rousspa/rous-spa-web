@@ -920,3 +920,9 @@ button.evento.arrastrando { z-index: 6; box-shadow: 0 8px 22px rgba(47, 18, 12, 
 #nueva-version { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 488px; margin: 0 auto; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--cacao); color: #fff; border-radius: 16px; padding: 10px 12px 10px 16px; box-shadow: 0 10px 28px rgba(47, 18, 12, 0.3); }
 #nueva-version button { min-height: 42px; }
 body.con-pestanas #nueva-version { bottom: calc(72px + env(safe-area-inset-bottom)); }
+
+/* Lista de servicios con su precio */
+details.servicio { background: #fff; border: 1px solid var(--borde); border-radius: 16px; padding: 2px 14px; }
+details.servicio > summary { gap: 10px; }
+details.servicio > summary .crece { min-width: 0; }
+details.servicio > .tarjeta { border: none; box-shadow: none; padding: 8px 0 12px; }
