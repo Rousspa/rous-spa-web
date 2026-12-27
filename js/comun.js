@@ -1,0 +1,196 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm';
+import { SUPABASE_URL, SUPABASE_KEY, ZONA } from './config.js';
+
+export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+export const app = document.getElementById('app');
+
+// Crea elementos sin innerHTML: los datos escritos por las personas nunca se interpretan como HTML.
+export function h(tag, props = {}, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k in e && k !== 'list') e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...hijos.flat().filter(x => x !== null && x !== undefined && x !== false));
+  return e;
+}
+export const pintar = (...hijos) => { app.replaceChildren(...hijos.flat().filter(Boolean)); window.scrollTo(0, 0); };
+
+let reloj;
+export function aviso(texto) {
+  const a = document.getElementById('aviso');
+  a.textContent = texto;
+  clearTimeout(reloj);
+  reloj = setTimeout(() => (a.textContent = ''), 5000);
+}
+
+// Ejecuta una llamada a Supabase y muestra el error en pantalla si falla.
+export async function pedir(consulta) {
+  const { data, error } = await consulta;
+  if (error) { aviso(error.message); throw error; }
+  return data;
+}
+
+// Evita que dos toques seguidos guarden dos veces.
+export const unaVez = fn => {
+  let ocupado = false;
+  return async ev => {
+    ev.preventDefault();
+    if (ocupado) return;
+    ocupado = true;
+    try { await fn(ev); } finally { ocupado = false; }
+  };
+};
+
+// Las fechas del negocio se manejan como texto AAAA-MM-DD en hora de Colombia.
+export const fechaDe = iso => new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date(iso));
+export const hoy = () => fechaDe(Date.now());
+export const hora = iso => new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+export const fechaLarga = f => new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(f + 'T12:00:00Z'));
+export const duracion = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+// Colombia no cambia de hora: siempre UTC-5.
+export const instante = (fecha, hhmm) => new Date(`${fecha}T${hhmm}:00-05:00`).toISOString();
+
+export const chip = (texto, activo, alPulsar) =>
+  h('button', { type: 'button', className: 'chip', 'aria-pressed': String(activo), onclick: alPulsar }, texto);
+
+export function calendario({ elegido, marcados = new Set(), desde, hasta, cerrado, alElegir }) {
+  let [anio, mes] = elegido.split('-').map(Number);
+  const caja = h('div', { className: 'tarjeta' });
+  const dibujar = () => {
+    const primero = new Date(Date.UTC(anio, mes - 1, 1));
+    const dias = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+    const mover = n => { const d = new Date(Date.UTC(anio, mes - 1 + n, 1)); anio = d.getUTCFullYear(); mes = d.getUTCMonth() + 1; dibujar(); };
+    const titulo = new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(primero);
+    const celdas = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(d => h('span', { className: 'suave' }, d));
+    for (let i = 0; i < (primero.getUTCDay() + 6) % 7; i++) celdas.push(h('span'));
+    for (let d = 1; d <= dias; d++) {
+      const f = `${anio}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      celdas.push(h('button', {
+        type: 'button', className: marcados.has(f) ? 'marcado' : '', 'aria-pressed': String(f === elegido),
+        'aria-label': fechaLarga(f) + (marcados.has(f) ? ', con citas' : ''),
+        disabled: (desde && f < desde) || (hasta && f > hasta) || cerrado?.(f),
+        onclick: () => { elegido = f; dibujar(); alElegir(f); },
+      }, String(d)));
+    }
+    caja.replaceChildren(
+      h('div', { className: 'fila' },
+        h('button', { type: 'button', 'aria-label': 'Mes anterior', disabled: desde && `${anio}-${String(mes).padStart(2, '0')}` <= desde.slice(0, 7), onclick: () => mover(-1) }, '‹'),
+        h('strong', { className: 'crece', style: 'text-align:center' }, titulo[0].toUpperCase() + titulo.slice(1)),
+        h('button', { type: 'button', 'aria-label': 'Mes siguiente', disabled: hasta && `${anio}-${String(mes).padStart(2, '0')}` >= hasta.slice(0, 7), onclick: () => mover(1) }, '›')),
+      h('div', { className: 'calendario' }, celdas));
+  };
+  dibujar();
+  return caja;
+}
+
+// Servicio + calendario + horas libres. Sirve para reservar y para reprogramar.
+export function selectorDeHora({ servicioId, clientaId = null, ignorar = null, hasta, inicial = hoy(), cerrado, alElegir, alCambiarDia }) {
+  const horas = h('div', { className: 'fila' });
+  let turno = 0;
+  const cargar = async fecha => {
+    const mio = ++turno;
+    alElegir(null);
+    horas.replaceChildren(h('span', { className: 'suave' }, 'Buscando horas libres…'));
+    alCambiarDia?.(fecha);
+    let libres;
+    try {
+      libres = await pedir(sb.rpc('horas_disponibles', { p_servicio: servicioId, p_fecha: fecha, p_clienta: clientaId, p_ignorar: ignorar }));
+    } catch {
+      if (mio === turno) horas.replaceChildren(h('button', { type: 'button', onclick: () => cargar(fecha) }, 'No se pudo cargar. Reintentar'));
+      return;
+    }
+    if (mio !== turno) return; // llegó tarde: ya se eligió otro día
+    horas.replaceChildren(...(libres.length ? libres.map(iso => {
+      const b = chip(hora(iso), false, () => {
+        for (const o of horas.children) o.setAttribute('aria-pressed', String(o === b));
+        alElegir(iso);
+      });
+      return b;
+    }) : [h('span', {}, 'No hay espacio este día. Prueba otro.')]));
+  };
+  let primero = inicial < hoy() ? hoy() : inicial;
+  // Empieza en el primer día con atención.
+  for (let i = 0; cerrado?.(primero) && i < 366; i++) primero = fechaDe(Date.parse(primero + 'T12:00:00Z') + 864e5);
+  const cal = calendario({ elegido: primero, desde: hoy(), hasta, cerrado, alElegir: cargar });
+  cargar(primero);
+  return h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, cal, horas);
+}
+
+export function campo(texto, props) {
+  const entrada = h(props.tag || 'input', { ...props, tag: null });
+  return [h('label', {}, texto, entrada), entrada];
+}
+
+export function formularioDeAcceso({ permitirRegistro }) {
+  let registro = false;
+  const dibujar = () => {
+    const [lNombre, nombre] = campo('Nombre completo', { required: true, maxLength: 120, autocomplete: 'name' });
+    const [lTel, tel] = campo('WhatsApp', { type: 'tel', required: true, maxLength: 30, autocomplete: 'tel' });
+    const [lCorreo, correo] = campo('Correo', { type: 'email', required: true, autocomplete: 'email' });
+    const [lClave, clave] = campo('Contraseña (mínimo 8)', { type: 'password', required: true, minLength: 8, autocomplete: registro ? 'new-password' : 'current-password' });
+    const enviar = h('button', { className: 'principal' }, registro ? 'Crear mi cuenta' : 'Entrar');
+    pintar(
+      h('h1', {}, registro ? 'Crear cuenta' : 'Entrar'),
+      h('form', {
+        className: 'tarjeta',
+        onsubmit: async ev => {
+          ev.preventDefault();
+          enviar.disabled = true;
+          const { data, error } = registro
+            ? await sb.auth.signUp({ email: correo.value, password: clave.value, options: { data: { nombre: nombre.value.trim(), telefono: tel.value.trim() } } })
+            : await sb.auth.signInWithPassword({ email: correo.value, password: clave.value });
+          enviar.disabled = false;
+          if (error) return aviso(error.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos.' : error.message);
+          if (registro && !data.session) aviso('Revisa tu correo para confirmar la cuenta.');
+        },
+      }, registro && [lNombre, lTel], lCorreo, lClave, enviar),
+      permitirRegistro && h('button', { onclick: () => { registro = !registro; dibujar(); } }, registro ? 'Ya tengo cuenta' : 'Soy nueva, quiero registrarme'));
+  };
+  dibujar();
+}
+
+// Muestra el acceso o la aplicación según haya sesión.
+export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
+  const salir = document.getElementById('salir');
+  salir.addEventListener('click', () => sb.auth.signOut());
+  let actual;
+  sb.auth.onAuthStateChange((_evento, sesion) => {
+    const id = sesion?.user.id ?? null;
+    if (id === actual) return;
+    actual = id;
+    salir.hidden = !id;
+    // setTimeout: supabase-js no permite consultar dentro de este aviso.
+    setTimeout(async () => {
+      if (!id) { alSalir?.(); return formularioDeAcceso({ permitirRegistro }); }
+      try { await alEntrar(sesion.user); }
+      catch { pintar(h('p', {}, 'No se pudo cargar.'), h('button', { onclick: () => location.reload() }, 'Reintentar')); }
+    }, 0);
+  });
+  iniciarInstalacion();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+export const enlaceWhatsApp = (numero, texto) => {
+  const n = String(numero).replace(/\D/g, '');
+  return n && `https://wa.me/${n.length === 10 ? '57' + n : n}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
+};
+
+// Instalar como aplicación (PWA). Android y Chrome ofrecen el botón; en iPhone se hace desde Compartir.
+let oferta;
+const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+export function iniciarInstalacion() {
+  const caja = h('div', { className: 'instalar' });
+  const pintarCaja = () => {
+    if (instalada()) return caja.replaceChildren();
+    if (oferta) return caja.replaceChildren(h('button', { onclick: async () => { oferta.prompt(); await oferta.userChoice; oferta = null; pintarCaja(); } }, 'Instalar la app en este equipo'));
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) return caja.replaceChildren(h('p', { className: 'suave' }, 'Para instalarla en tu iPhone: botón Compartir y luego "Agregar a inicio".'));
+    caja.replaceChildren();
+  };
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); oferta = e; pintarCaja(); });
+  addEventListener('appinstalled', () => { oferta = null; caja.replaceChildren(); });
+  app.after(caja);
+  pintarCaja();
+}
