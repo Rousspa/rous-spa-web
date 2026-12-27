@@ -266,6 +266,7 @@ export function formularioDeAcceso({ permitirRegistro }) {
     const [lTel, tel] = campo('WhatsApp', { type: 'tel', required: true, maxLength: 24, autocomplete: 'tel' });
     const [lCorreo, correo] = campo('Correo', { type: 'email', required: true, autocomplete: 'email' });
     const [lClave, clave] = campo('Contraseña (mínimo 8)', { type: 'password', required: true, minLength: 8, autocomplete: registro ? 'new-password' : 'current-password' });
+    const [lOtra, otra] = campo('Repite tu contraseña', { type: 'password', required: registro, minLength: 8, autocomplete: 'new-password' });
     const enviar = h('button', { className: 'principal' }, registro ? 'Crear mi cuenta' : 'Entrar');
     pintar(
       h('div', { className: 'acceso-hero' },
@@ -279,6 +280,7 @@ export function formularioDeAcceso({ permitirRegistro }) {
         className: 'tarjeta',
         onsubmit: async ev => {
           ev.preventDefault();
+          if (registro && clave.value !== otra.value) return aviso('Las dos contraseñas no son iguales.');
           enviar.disabled = true;
           try {
             const { data, error } = registro
@@ -289,7 +291,7 @@ export function formularioDeAcceso({ permitirRegistro }) {
           } catch { aviso('No hay conexión. Intenta de nuevo.'); }
           finally { enviar.disabled = false; }
         },
-      }, registro && [lPais, lNombre, lTel], lCorreo, lClave, enviar),
+      }, registro && [lPais, lNombre, lTel], lCorreo, lClave, registro && lOtra, enviar),
       !registro && h('button', { type: 'button', className: 'discreto', onclick: unaVez(() => olvideClave(correo.value.trim(), dibujar, permitirRegistro)) }, 'Olvidé mi contraseña'));
   };
   dibujar();
