@@ -71,7 +71,7 @@ function enlaceRecordatorio(c) {
 }
 
 function tarjetaCita(c, conFecha = false) {
-  const estado = unaVez(async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); });
+  const estado = async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); };
   const activa = c.estado === 'pendiente' || c.estado === 'confirmada';
   const wa = enlaceWhatsApp(c.clientas.telefono);
   const [etiqueta, clase] = ESTADOS_ADMIN[c.estado] || [c.estado, ''];
@@ -84,8 +84,8 @@ function tarjetaCita(c, conFecha = false) {
     futura ? enlaceRecordatorio(c) : wa && h('a', { className: 'link-wa', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp'),
     futura && c.recordatorio_enviado_en && h('span', { className: 'suave' }, 'Ya le abriste el recordatorio.'),
     activa && h('div', { className: 'fila' },
-      c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: () => estado('confirmada') }, 'Confirmar'),
-      c.estado === 'confirmada' && h('button', { className: 'crece', onclick: () => estado('atendida') }, 'Atendida'),
+      c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: unaVez(() => estado('confirmada')) }, 'Confirmar'),
+      c.estado === 'confirmada' && h('button', { className: 'crece', onclick: unaVez(() => estado('atendida')) }, 'Atendida'),
       !futura && h('button', { className: 'crece', onclick: unaVez(async () => {
         if (confirm(`¿Marcar que ${c.clientas.nombre} no asistió?`)) await estado('no_asistio');
       }) }, 'No asistió'),
