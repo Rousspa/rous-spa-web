@@ -4,7 +4,7 @@ import { vigilarVersion } from './actualizar.js';
 
 // Se lee antes de crear el cliente, que borra la dirección al usarla.
 let recuperando = location.hash.includes('type=recovery');
-const enlaceVencido = location.hash.includes('error_code=');
+let enlaceVencido = location.hash.includes('error_code=');
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 export const app = document.getElementById('app');
 
@@ -222,7 +222,7 @@ export function pantallaNuevaClave(motivo, alTerminar, actual) {
       if (clave.value !== otra.value) return aviso('Las dos contraseñas no son iguales.');
       if (actual) {
         const { error } = await sb.auth.signInWithPassword({ email: actual.correo, password: anterior.value });
-        if (error) return aviso('La contraseña actual no es correcta.');
+        if (error) return aviso(error.code === 'invalid_credentials' ? 'La contraseña actual no es correcta.' : 'No se pudo comprobar. Revisa tu internet e intenta de nuevo.');
       }
       const { error } = await sb.auth.updateUser({ password: clave.value });
       if (error) return aviso(error.message.includes('different from the old') ? 'Usa una contraseña distinta a la anterior.' : error.message);
@@ -308,12 +308,14 @@ export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
         alSalir?.();
         formularioDeAcceso({ permitirRegistro });
         if (enlaceVencido) aviso('Ese enlace ya venció o ya se usó. Pide uno nuevo.');
+        enlaceVencido = false;
         return;
       }
       const entrar = async () => {
         try { await alEntrar(sesion.user); }
         catch { pintar(h('p', {}, 'No se pudo cargar.'), h('button', { onclick: () => location.reload() }, 'Reintentar')); }
       };
+      enlaceVencido = false; // con sesión abierta no hace falta avisar después
       if (recuperando) return pantallaNuevaClave('Entraste con el enlace del correo.', entrar);
       await entrar();
     }, 0);
