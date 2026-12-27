@@ -1,4 +1,5 @@
 import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, desglose, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
+import { informes, traerCitas, descargarCsv } from './informes.js';
 import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 // El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
@@ -23,7 +24,7 @@ async function inicio() {
       h('a', { href: 'index.html' }, 'Ir a la agenda de clientas'));
   }
   if (!barra?.isConnected) {
-    barra = h('nav', { className: 'pestanas' }, Object.entries({ Agenda: agenda, Clientas: clientas, Caja: () => caja(), Ajustes: ajustes })
+    barra = h('nav', { className: 'pestanas' }, Object.entries({ Agenda: agenda, Clientas: clientas, Caja: () => caja(), Informes: () => verInformes(), Ajustes: ajustes })
       .map(([t, f]) => h('button', { 'data-t': t, onclick: f }, t)));
     document.body.append(barra);
     document.body.classList.add('con-pestanas');
@@ -33,6 +34,19 @@ async function inicio() {
 const marcar = t => { for (const b of barra.children) b.setAttribute('aria-pressed', String(b.dataset.t === t)); };
 const enPestana = t => barra.querySelector(`[data-t="${t}"]`).getAttribute('aria-pressed') === 'true';
 const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con-pestanas'); };
+
+const verInformes = () => { marcar('Informes'); return informes(METODOS, () => enPestana('Informes')); };
+
+// Para citas anotadas por error. Cancelar, en cambio, las deja contadas en los informes.
+function botonEliminarCita(c, volver) {
+  return h('button', { type: 'button', className: 'enlace-borrar', onclick: unaVez(async () => {
+    const dinero = c.cobrado ? ` También salen ${pesos(c.cobrado)} de la Caja.` : '';
+    if (!confirm(`¿Eliminar para siempre la cita de ${nombreAdmin(c.clientas)} del ${fechaLarga(fechaDe(c.inicia))}?${dinero} Úsalo solo si la anotaste por error.`)) return;
+    await pedir(sb.rpc('borrar_citas', { p_cita: c.id }));
+    aviso('Cita eliminada.');
+    await volver();
+  }) }, 'Eliminar esta cita');
+}
 
 async function agenda() {
   marcar('Agenda');
@@ -218,7 +232,8 @@ function tarjetaCita(c, conFecha = false) {
       h('button', { className: 'crece peligro-suave', onclick: unaVez(async () => {
         if (!confirm(`¿Cancelar la cita de ${nombreAdmin(c.clientas)}?`)) return;
         await pedir(sb.rpc('cancelar_cita', { p_cita: c.id })); await agenda();
-      }) }, 'Cancelar')));
+      }) }, 'Cancelar')),
+    botonEliminarCita(c, agenda));
 }
 
 // Hora sugerida (según horarios) u hora manual, para excepciones.
@@ -452,11 +467,19 @@ function accionesClienta(c, citas) {
     aviso('Clienta eliminada.');
     await clientas();
   });
+  const borrarCitas = unaVez(async () => {
+    const pagado = citas.reduce((t, x) => t + (x.cobrado ?? 0), 0);
+    if (!confirm(`¿Eliminar las ${citas.length} cita(s) de ${nombreAdmin(c)}? La clienta se conserva.${pagado ? ` También salen ${pesos(pagado)} de la Caja.` : ''} No se puede deshacer.`)) return;
+    await pedir(sb.rpc('borrar_citas', { p_clienta: c.id }));
+    aviso('Citas eliminadas.');
+    await clientas();
+  });
   return h('section', { className: 'zona-peligro' },
     h('span', { className: 'suave' }, 'Inactivar conserva el historial. Eliminar borra citas, notas y cuenta para siempre.'),
     h('div', { className: 'fila' },
       h('button', { type: 'button', className: 'crece', onclick: alternar }, c.activa ? 'Inactivar' : 'Activar'),
-      h('button', { type: 'button', className: 'crece peligro', onclick: eliminar }, 'Eliminar')));
+      h('button', { type: 'button', className: 'crece peligro', onclick: eliminar }, 'Eliminar clienta')),
+    citas.length > 0 && h('button', { type: 'button', onclick: borrarCitas }, `Eliminar solo sus citas (${citas.length})`));
 }
 
 async function ficha(c, todas) {
@@ -544,7 +567,8 @@ async function ficha(c, todas) {
       h('div', { className: 'lista' }, citas.map(x => h('div', { className: 'tarjeta' },
         h('strong', {}, detalleServicio(x)),
         h('span', {}, `${fechaLarga(fechaDe(x.inicia))}, ${hora(x.inicia)}`),
-        h('span', { className: 'suave' }, ESTADOS_ADMIN[x.estado][0]))))),
+        h('span', { className: 'suave' }, ESTADOS_ADMIN[x.estado][0]),
+        botonEliminarCita({ ...x, clientas: { ...c, notas_clienta: nota } }, async () => ficha(c, todas)))))),
     c && accionesClienta({ ...c, notas_clienta: nota }, citas),
     h('button', { onclick: clientas }, 'Volver'));
 }
@@ -732,7 +756,25 @@ async function ajustes() {
       h('span', { className: 'crece' }, `${fechaLarga(x.fecha)} ${x.motivo}`),
       h('button', { onclick: () => confirm('¿Volver a abrir ese día?') && guardar(sb.from('dias_cerrados').delete().eq('fecha', x.fecha)) }, 'Quitar'))),
     h('form', { className: 'tarjeta', onsubmit: unaVez(() => guardar(sb.from('dias_cerrados').upsert({ fecha: f.value, motivo: motivo.value.trim() }))) }, lf, lm, h('button', {}, 'Cerrar ese día')),
-    h('p', { className: 'suave' }, 'Cerrar un día no cancela las citas ya agendadas.'));
+    h('p', { className: 'suave' }, 'Cerrar un día no cancela las citas ya agendadas.'),
+    borrarTodas());
+}
+
+// Exige escribir BORRAR y primero descarga una copia para Excel.
+function borrarTodas() {
+  const [l, palabra] = campo('Escribe BORRAR para confirmar', { autocomplete: 'off', autocapitalize: 'characters' });
+  return h('details', { className: 'zona-peligro' }, h('summary', {}, 'Eliminar todas las citas'),
+    h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
+      if (palabra.value.trim().toUpperCase() !== 'BORRAR') return aviso('Escribe BORRAR para confirmar.');
+      const citas = await traerCitas();
+      if (!citas.length) return aviso('No hay citas.');
+      if (!confirm(`Se borran ${citas.length} cita(s), pasadas y futuras, y la Caja queda en cero. Las clientas se conservan. No se puede deshacer. ¿Seguir?`)) return;
+      descargarCsv(citas, `rous-spa-copia-${hoy()}`);
+      const n = await pedir(sb.rpc('borrar_citas', { p_todas: true }));
+      aviso(`Se eliminaron ${n} cita(s).`);
+      await ajustes();
+    }) }, h('span', { className: 'suave' }, 'Sirve para limpiar las pruebas. Antes de borrar se descarga una copia para Excel.'), l,
+      h('button', { className: 'peligro' }, 'Eliminar todas')));
 }
 
 arrancar({ permitirRegistro: false, alEntrar: inicio, alSalir: quitarBarra });

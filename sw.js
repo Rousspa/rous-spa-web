@@ -10,5 +10,9 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     if (r.ok) { const c = r.clone(); caches.open(COPIA).then(x => x.put(e.request, c)); }
     return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  }).catch(async () => {
+    // Cloudflare sirve admin.html como /admin e index.html como /: sin internet hay que probar las dos.
+    const corta = url.pathname.replace(/index\.html$|\.html$/, '');
+    return (await caches.match(e.request, { ignoreSearch: true })) || caches.match(corta, { ignoreSearch: true });
+  }));
 });
