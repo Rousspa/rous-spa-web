@@ -56,7 +56,7 @@ export const instante = (fecha, hhmm) => new Date(`${fecha}T${hhmm.slice(0, 5)}:
 export const chip = (texto, activo, alPulsar) =>
   h('button', { type: 'button', className: 'chip', 'aria-pressed': String(activo), onclick: alPulsar }, texto);
 
-export function calendario({ elegido, marcados = new Set(), desde, hasta, cerrado, alElegir }) {
+export function calendario({ elegido, marcados = new Set(), desde, hasta, cerrado, cuenta, alElegir }) {
   let [anio, mes] = elegido.split('-').map(Number);
   const caja = h('div', { className: 'tarjeta' });
   const dibujar = () => {
@@ -73,7 +73,7 @@ export function calendario({ elegido, marcados = new Set(), desde, hasta, cerrad
         'aria-label': fechaLarga(f) + (marcados.has(f) ? ', con citas' : ''),
         disabled: (desde && f < desde) || (hasta && f > hasta) || cerrado?.(f),
         onclick: () => { elegido = f; dibujar(); alElegir(f); },
-      }, String(d)));
+      }, String(d), cuenta?.get(f) > 1 && h('small', {}, `${cuenta.get(f)}`)));
     }
     caja.replaceChildren(
       h('div', { className: 'fila' },

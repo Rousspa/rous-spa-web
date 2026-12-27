@@ -879,3 +879,32 @@ label.dia-horario { flex-direction: row; align-items: center; gap: 10px; min-hei
 .dia-horario strong { min-width: 78px; }
 .dia-horario .suave { flex: 1; min-width: 130px; }
 .grid-horario { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+/* Calendario de semana y día */
+.segmento.tres { grid-template-columns: repeat(3, 1fr); }
+.navegar { flex-wrap: nowrap; }
+.navegar strong { text-align: center; min-width: 0; }
+.navegar button { min-height: 42px; padding: 6px 12px; }
+.calendario button small { position: absolute; top: 2px; right: 4px; font-size: 10px; opacity: 0.8; }
+.rejilla { background: #fff; border: 1px solid var(--borde); border-radius: 16px; margin: 0 -8px; padding: 0 4px 8px 0; }
+.rejilla-titulos, .rejilla-cuerpo { display: grid; }
+.rejilla-titulos { position: sticky; top: 69px; z-index: 5; background: #fff; border-bottom: 1px solid var(--borde); border-radius: 16px 16px 0 0; text-align: center; font-size: 11px; font-weight: 700; color: var(--suave); text-transform: uppercase; padding: 4px 0; }
+.rejilla-titulos b { display: block; font-size: 15px; color: var(--cacao); }
+.rejilla-titulos .hoy b { color: var(--rosa-spa); }
+.rejilla-cuerpo { padding-top: 8px; }
+.rejilla-horas { position: relative; }
+.rejilla-horas span { position: absolute; right: 4px; transform: translateY(-50%); font-size: 10.5px; color: var(--suave); }
+.rejilla-dia { position: relative; background: #f1e9e7; border-left: 1px solid var(--borde); cursor: pointer; }
+.rejilla-dia::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(110, 78, 71, 0.14) 0 1px, transparent 1px 60px); }
+.abierto, .bloqueado, button.evento { position: absolute; left: 0; right: 0; }
+.abierto { background: #fff; }
+.bloqueado { background: repeating-linear-gradient(45deg, #e6d6d2 0 6px, #f1e9e7 6px 12px); font-size: 10px; color: var(--suave); overflow: hidden; padding: 2px; }
+button.evento { left: 1px; right: 1px; z-index: 2; min-height: 0; border-radius: 8px; border: 1px solid var(--ok-bd); background: var(--ok-bg); color: var(--ok-fg); padding: 2px 4px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; text-align: left; overflow: hidden; font-size: 12px; line-height: 1.2; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.evento.pendiente { background: var(--pend-bg); color: var(--pend-fg); border-color: var(--pend-bd); }
+button.evento.atendida { background: var(--done-bg); color: var(--done-fg); border-color: var(--done-bd); }
+button.evento.no_asistio { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-bd); }
+button.evento.movible { cursor: grab; }
+button.evento:active:not(:disabled) { transform: none; }
+button.evento.arrastrando { z-index: 6; box-shadow: 0 8px 22px rgba(47, 18, 12, 0.3); cursor: grabbing; }
+.semana button.evento { font-size: 10px; padding: 2px; word-break: break-word; }
+.semana button.evento b { font-size: 9.5px; }

@@ -1,4 +1,5 @@
 import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto } from './comun.js';
+import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 // El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
 const identificador = c => c?.notas_clienta?.identificador ?? '';
@@ -12,6 +13,8 @@ const coincide = (c, q) => {
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 let dia = hoy();
 let barra;
+let vista = 'dia';
+try { vista = localStorage.getItem('vista') || 'dia'; } catch { /* sin almacenamiento */ }
 
 async function inicio() {
   if (!(await pedir(sb.rpc('soy_admin')))) {
@@ -34,37 +37,90 @@ const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con
 async function agenda() {
   marcar('Agenda');
   // 2 meses atrás y todo lo que viene.
-  const [citas, bloqueos] = await Promise.all([
+  const [citas, bloqueos, horarios, cerrados] = await Promise.all([
     pedir(sb.from('citas').select('*, clientas(nombre, telefono, notas_clienta(identificador)), servicios(nombre)')
       .gte('inicia', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia')),
     pedir(sb.from('bloqueos').select('*').gte('termina', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia')),
+    pedir(sb.from('horarios').select('*')),
+    pedir(sb.from('dias_cerrados').select('fecha')),
   ]);
   if (!enPestana('Agenda')) return;
   const porConfirmar = citas.filter(c => c.estado === 'pendiente' && new Date(c.inicia) > new Date());
   const manana = fechaDe(Date.now() + 864e5);
   const porRecordar = citas.filter(c => ['pendiente', 'confirmada'].includes(c.estado) && fechaDe(c.inicia) === manana && !c.recordatorio_enviado_en);
-  const lista = h('div', { className: 'lista' });
+  const zona = h('div', { className: 'lista' });
+  const detalle = h('div', { className: 'lista' });
+  const selector = h('div', { className: 'segmento tres' });
+  const datos = { citas, bloqueos, horarios, cerrados: cerrados.map(x => x.fecha) };
   const dibujar = () => {
-    const delDia = citas.filter(c => fechaDe(c.inicia) === dia);
-    lista.replaceChildren(h('h2', {}, fechaLarga(dia)),
+    selector.replaceChildren(...[['mes', 'Mes'], ['semana', 'Semana'], ['dia', 'Día']].map(([v, t]) =>
+      h('button', { type: 'button', 'aria-pressed': String(v === vista), onclick: () => cambiarVista(v) }, t)));
+    detalle.replaceChildren();
+    zona.replaceChildren(...(vista === 'mes' ? vistaMes() : vistaHoras()));
+  };
+  const cambiarVista = v => { vista = v; try { localStorage.setItem('vista', v); } catch { /* da igual */ } dibujar(); };
+
+  const delDia = () => {
+    const suyas = citas.filter(c => fechaDe(c.inicia) === dia);
+    return [h('h2', {}, fechaLarga(dia)),
       ...bloqueos.filter(b => fechaDe(b.inicia) === dia).map(b =>
         h('p', { className: 'suave' }, `Bloqueado de ${hora(b.inicia)} a ${hora(b.termina)}. ${b.motivo}`)),
-      ...(delDia.length ? delDia.map(c => tarjetaCita(c)) : [h('p', { className: 'suave' }, 'Sin citas este día.')]));
+      ...(suyas.length ? suyas.map(c => tarjetaCita(c)) : [h('p', { className: 'suave' }, 'Sin citas este día.')])];
   };
+
+  function vistaMes() {
+    const lista = h('div', { className: 'lista' }, delDia());
+    const cuenta = new Map();
+    for (const c of citas) if (c.estado !== 'cancelada') cuenta.set(fechaDe(c.inicia), (cuenta.get(fechaDe(c.inicia)) ?? 0) + 1);
+    return [calendario({ elegido: dia, marcados: new Set(cuenta.keys()), cuenta,
+      alElegir: f => { dia = f; lista.replaceChildren(...delDia()); } }), lista];
+  }
+
+  function vistaHoras() {
+    const semana = vista === 'semana';
+    const primero = semana ? lunesDe(dia) : dia;
+    const dias = semana ? [0, 1, 2, 3, 4, 5, 6].map(n => sumarDias(primero, n)) : [dia];
+    const corta = f => new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(f + 'T12:00:00Z'));
+    const ir = n => { dia = sumarDias(dia, n); dibujar(); };
+    return [
+      h('div', { className: 'fila navegar' },
+        h('button', { type: 'button', 'aria-label': 'Anterior', onclick: () => ir(semana ? -7 : -1) }, '‹'),
+        h('strong', { className: 'crece' }, semana ? `${corta(dias[0])} a ${corta(dias[6])}` : fechaLarga(dia)),
+        h('button', { type: 'button', onclick: () => { dia = hoy(); dibujar(); } }, 'Hoy'),
+        h('button', { type: 'button', 'aria-label': 'Siguiente', onclick: () => ir(semana ? 7 : 1) }, '›')),
+      h('p', { className: 'suave' }, 'Toca una cita para verla. Para moverla, déjale el dedo encima y arrástrala. Toca un espacio libre para agendar.'),
+      rejilla({ dias, ...datos, nombreDe: c => nombreAdmin(c.clientas),
+        alTocarCita: c => { detalle.replaceChildren(tarjetaCita(c, true)); detalle.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+        alTocarHueco: (f, t) => {
+          if (confirm(`¿Agendar una cita el ${fechaLarga(f)} a las ${hora(instante(f, t))}?`)) { dia = f; nuevaCita(t); }
+        },
+        alMover: moverArrastrando }),
+    ];
+  }
+
+  async function moverArrastrando(c, iso) {
+    if (!iso) return dibujar();
+    const f = fechaDe(iso), t = new Date(Date.parse(iso) - 5 * 36e5).toISOString().slice(11, 16);
+    const enHorario = !datos.cerrados.includes(f) && horarios.some(x => x.dia_semana === diaSemana(f) && t >= x.abre.slice(0, 5) && t < x.cierra.slice(0, 5));
+    if (!confirm(`¿Mover la cita de ${nombreAdmin(c.clientas)} al ${fechaLarga(f)} a las ${hora(iso)}?${c.estado === 'pendiente' ? ' Quedará confirmada.' : ''}${enHorario ? '' : ' Ojo: queda fuera de tu horario.'}`)) return dibujar();
+    try { await pedir(sb.rpc('reprogramar_cita', { p_cita: c.id, p_inicia: iso })); }
+    catch { return dibujar(); }
+    aviso('Cita movida. Avísale a la clienta.');
+    await agenda();
+  }
+
   dibujar();
   pintar(
     h('div', { className: 'cabecera-seccion' },
       h('h1', {}, 'Agenda'),
-      h('button', { className: 'principal', onclick: nuevaCita }, '+ Nueva cita')),
+      h('button', { className: 'principal', onclick: () => nuevaCita() }, '+ Nueva cita')),
     porConfirmar.length && h('details', { className: 'alerta-pendientes' },
       h('summary', {}, `Por confirmar (${porConfirmar.length})`),
       h('div', { className: 'lista' }, porConfirmar.map(c => tarjetaCita(c, true)))),
     porRecordar.length && h('details', { className: 'alerta-pendientes' },
       h('summary', {}, `Recordar las de mañana (${porRecordar.length})`),
       h('div', { className: 'lista' }, porRecordar.map(c => tarjetaCita(c, true)))),
-    calendario({ elegido: dia, marcados: new Set(citas.filter(c => c.estado !== 'cancelada').map(c => fechaDe(c.inicia))),
-      alElegir: f => { dia = f; dibujar(); } }),
-    lista);
+    selector, zona, detalle);
 }
 
 const ESTADOS_ADMIN = { pendiente: ['Pendiente', 'pendiente'], confirmada: ['Confirmada', 'ok'], cancelada: ['Cancelada', 'cancelada'], atendida: ['Atendida', 'atendida'], no_asistio: ['No asistió', 'cancelada'] };
@@ -106,11 +162,11 @@ function tarjetaCita(c, conFecha = false) {
 }
 
 // Hora sugerida (según horarios) u hora manual, para excepciones.
-function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar, inicial = dia }) {
+function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar, inicial = dia, horaFija = '' }) {
   let elegida = null;
   const [lf, f] = campo('Fecha', { type: 'date', value: dia });
-  const [lh, t] = campo('Hora', { type: 'time', step: 300 });
-  const otra = h('details', {}, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
+  const [lh, t] = campo('Hora', { type: 'time', step: 300, value: horaFija });
+  const otra = h('details', { open: !!horaFija }, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
   return h('div', { className: 'lista' },
     selectorDeHora({ servicioId, clientaId, ignorar, inicial,
       alCambiarDia: d => (f.value = d),
@@ -133,7 +189,7 @@ function mover(c) {
     h('button', { onclick: agenda }, 'Volver'));
 }
 
-async function nuevaCita() {
+async function nuevaCita(horaFija = '') {
   const [cs, ss] = await Promise.all([
     pedir(sb.from('clientas').select('id, nombre, telefono, notas_clienta(identificador)').eq('activa', true).order('nombre')),
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
@@ -162,7 +218,7 @@ async function nuevaCita() {
   const [ls, s] = campo('Servicio', { tag: 'select' });
   s.append(...ss.map(x => h('option', { value: x.id }, x.nombre)));
   const zona = h('div');
-  const cambiar = () => zona.replaceChildren(...(elegida ? [formularioHora({ servicioId: s.value, clientaId: elegida.id, textoBoton: 'Agendar',
+  const cambiar = () => zona.replaceChildren(...(elegida ? [formularioHora({ servicioId: s.value, clientaId: elegida.id, textoBoton: 'Agendar', horaFija,
     guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: s.value, p_inicia: iso, p_clienta: elegida.id })) })] : []));
   s.addEventListener('change', cambiar);
   cambiar();
