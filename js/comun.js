@@ -3,7 +3,8 @@ import { SUPABASE_URL, SUPABASE_KEY, ZONA } from './config.js';
 import { vigilarVersion } from './actualizar.js';
 
 // Se lee antes de crear el cliente, que borra la dirección al usarla.
-const recuperando = location.hash.includes('type=recovery');
+let recuperando = location.hash.includes('type=recovery');
+const enlaceVencido = location.hash.includes('error_code=');
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 export const app = document.getElementById('app');
 
@@ -169,31 +170,42 @@ const ERRORES_ACCESO = {
   'email rate limit exceeded': 'Demasiados intentos. Espera unos minutos.',
 };
 // Pantalla para poner una contraseña nueva (enlace del correo o clave temporal).
-export function pantallaNuevaClave(motivo, alTerminar) {
+// Con `actual` (cambio voluntario) se pide la contraseña de ahora y se puede volver.
+export function pantallaNuevaClave(motivo, alTerminar, actual) {
+  const [l0, anterior] = campo('Tu contraseña actual', { type: 'password', required: true, autocomplete: 'current-password' });
   const [l1, clave] = campo('Contraseña nueva (mínimo 8)', { type: 'password', required: true, minLength: 8, autocomplete: 'new-password' });
   const [l2, otra] = campo('Repítela', { type: 'password', required: true, minLength: 8, autocomplete: 'new-password' });
   pintar(h('h1', {}, 'Pon tu contraseña'), h('p', { className: 'suave' }, motivo),
     h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
       if (clave.value !== otra.value) return aviso('Las dos contraseñas no son iguales.');
+      if (actual) {
+        const { error } = await sb.auth.signInWithPassword({ email: actual.correo, password: anterior.value });
+        if (error) return aviso('La contraseña actual no es correcta.');
+      }
       const { error } = await sb.auth.updateUser({ password: clave.value });
       if (error) return aviso(error.message.includes('different from the old') ? 'Usa una contraseña distinta a la anterior.' : error.message);
-      await sb.rpc('clave_cambiada');
+      recuperando = false;
+      await sb.auth.signOut({ scope: 'others' }); // cierra la sesión en otros equipos
       aviso('Contraseña guardada.');
       await alTerminar();
-    }) }, l1, l2, h('button', { className: 'principal' }, 'Guardar contraseña')));
+    }) }, actual && l0, l1, l2, h('button', { className: 'principal' }, 'Guardar contraseña')),
+    actual && h('button', { type: 'button', onclick: actual.volver }, 'Volver'));
 }
 
 // "Olvidé mi contraseña": enlace al correo si está configurado; si no, por WhatsApp con el spa.
-async function olvideClave(correoEscrito, volver) {
-  const { data } = await sb.rpc('contacto_spa');
-  const wa = data?.whatsapp && enlaceWhatsApp(data.whatsapp, 'Hola, olvidé mi contraseña de la app. Mi correo es ' + correoEscrito);
+async function olvideClave(correoEscrito, volver, esClienta) {
+  const { data, error } = await sb.rpc('contacto_spa');
+  if (error) return aviso('No hay conexión. Intenta de nuevo.');
+  const wa = esClienta && data?.whatsapp && enlaceWhatsApp(data.whatsapp,
+    'Hola, olvidé mi contraseña de la app.' + (correoEscrito ? ' Mi correo es ' + correoEscrito : ''));
   const [l, correo] = campo('Tu correo', { type: 'email', required: true, value: correoEscrito });
   pintar(h('h1', {}, 'Recuperar contraseña'),
     data?.correo && h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
       const { error } = await sb.auth.resetPasswordForEmail(correo.value.trim(), { redirectTo: location.origin + location.pathname });
       aviso(error ? 'No se pudo enviar. Intenta en unos minutos.' : 'Si ese correo tiene cuenta, te llegará un enlace. Revisa también el correo no deseado.');
     }) }, l, h('button', { className: 'principal' }, 'Enviarme el enlace')),
-    h('div', { className: 'tarjeta' },
+    !esClienta && !data?.correo && h('p', {}, 'La recuperación por correo todavía no está activada.'),
+    esClienta && h('div', { className: 'tarjeta' },
       h('p', {}, 'Escríbele a Alejandra y ella te da una contraseña temporal.'),
       wa && h('a', { className: 'boton boton-wa', href: wa, target: '_blank', rel: 'noopener' }, 'Escribirle por WhatsApp')),
     h('button', { onclick: volver }, 'Volver'));
@@ -231,7 +243,7 @@ export function formularioDeAcceso({ permitirRegistro }) {
           finally { enviar.disabled = false; }
         },
       }, registro && [lPais, lNombre, lTel], lCorreo, lClave, enviar),
-      !registro && h('button', { type: 'button', className: 'discreto', onclick: () => olvideClave(correo.value.trim(), dibujar) }, 'Olvidé mi contraseña'));
+      !registro && h('button', { type: 'button', className: 'discreto', onclick: unaVez(() => olvideClave(correo.value.trim(), dibujar, permitirRegistro)) }, 'Olvidé mi contraseña'));
   };
   dibujar();
 }
@@ -249,7 +261,13 @@ export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
     document.body.classList.toggle('en-acceso', !id);
     // setTimeout: supabase-js no permite consultar dentro de este aviso.
     setTimeout(async () => {
-      if (!id) { alSalir?.(); return formularioDeAcceso({ permitirRegistro }); }
+      if (!id) {
+        recuperando = false;
+        alSalir?.();
+        formularioDeAcceso({ permitirRegistro });
+        if (enlaceVencido) aviso('Ese enlace ya venció o ya se usó. Pide uno nuevo.');
+        return;
+      }
       const entrar = async () => {
         try { await alEntrar(sesion.user); }
         catch { pintar(h('p', {}, 'No se pudo cargar.'), h('button', { onclick: () => location.reload() }, 'Reintentar')); }

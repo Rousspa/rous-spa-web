@@ -1,11 +1,12 @@
 import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
 
-let clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
+let cuenta, clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
 const minutosDe = s => tiempos.get(s.id) ?? s.minutos_base;
 const precioDe = s => precios.get(s.id) ?? s.precio;
 
 async function inicio(user) {
+  cuenta = user;
   clienta = await pedir(sb.from('clientas').select('*').eq('user_id', user.id).maybeSingle());
   if (!clienta) return pintar(h('p', {}, 'No encontramos tu ficha. Escríbele a Alejandra.'), h('button', { onclick: () => sb.auth.signOut() }, 'Salir'));
   if (clienta.clave_temporal) {
@@ -107,7 +108,7 @@ function misDatos() {
       aviso('Datos guardados.');
       await portada();
     }) }, lp, ln, lt, h('button', {}, 'Guardar')),
-    h('button', { type: 'button', onclick: () => pantallaNuevaClave('Escribe la contraseña que quieras usar.', portada) }, 'Cambiar mi contraseña'));
+    h('button', { type: 'button', onclick: () => pantallaNuevaClave('Escribe la contraseña que quieras usar.', portada, { correo: cuenta.email, volver: portada }) }, 'Cambiar mi contraseña'));
 }
 
 async function cancelar(c) {

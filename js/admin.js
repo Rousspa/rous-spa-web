@@ -390,8 +390,8 @@ function atajos(c) {
 // Contraseña temporal para quien olvidó la suya. Se muestra una sola vez.
 async function claveTemporal(c) {
   if (!confirm(`¿Darle una contraseña temporal a ${nombreAdmin(c)}? Hazlo solo si ella te la pidió. La anterior deja de servir.`)) return;
-  const clave = await pedir(sb.rpc('restablecer_clave', { p_clienta: c.id }));
-  const mensaje = `Hola ${c.nombre}, tu contraseña temporal para Rous Spa es: ${clave}\nTu correo es ${c.correo}. Al entrar te pedirá cambiarla: ${location.origin + location.pathname.replace('admin.html', '')}`;
+  const { clave, correo } = await pedir(sb.rpc('restablecer_clave', { p_clienta: c.id }));
+  const mensaje = `Hola ${c.nombre}, tu contraseña temporal para Rous Spa es: ${clave}\nTu correo es ${correo}. Al entrar te pedirá cambiarla: ${new URL('./', location.href).href}`;
   const wa = enlaceWhatsApp(c.telefono, mensaje);
   pintar(h('h1', {}, 'Contraseña temporal'), h('p', {}, nombreAdmin(c)),
     h('div', { className: 'tarjeta' }, h('strong', { className: 'total' }, clave),
