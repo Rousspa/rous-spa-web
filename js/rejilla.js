@@ -46,7 +46,7 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
     const cuando = h('b', {}, corta(c.inicia));
     const e = h('button', { type: 'button', className: `evento ${c.estado}${movible ? ' movible' : ''}`, style: caja(ini, ini + dura),
       'aria-label': `${fechaLarga(fechaDe(c.inicia))}, ${hora(c.inicia)}, ${nombreDe(c)}` },
-      cuando, h('span', {}, dias.length > 1 ? nombreDe(c).split(' ')[0] : `${nombreDe(c)} · ${c.servicios.nombre}`));
+      cuando, h('span', {}, dias.length > 1 ? nombreDe(c).split(' ')[0] : `${nombreDe(c)} · ${[c.servicios.nombre, ...(c.cita_extras ?? []).map(x => x.nombre)].join(' + ')}`));
     let toque = null, arrastrando = false, huboArrastre = false, destino = null, reloj;
 
     const empezar = () => {

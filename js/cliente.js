@@ -67,7 +67,7 @@ async function portada() {
   }
   const citas = await citasProximas();
   // Último servicio hecho, para ofrecer el retoque.
-  const [ultima] = await pedir(sb.from('citas').select('inicia, servicio_id').eq('clienta_id', clienta.id)
+  const [ultima] = await pedir(sb.from('citas').select('inicia, servicio_id, cita_extras(nombre)').eq('clienta_id', clienta.id)
     .lt('termina', new Date().toISOString()).in('estado', ['confirmada', 'atendida']).order('inicia', { ascending: false }).limit(1));
   const retoque = ultima && !citas.length && servicios.find(s => s.id === ultima.servicio_id);
   pintar(
@@ -75,7 +75,7 @@ async function portada() {
       h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
       h('p', { className: 'suave' }, 'Agenda y administra tus citas en segundos.'),
       h('button', { className: 'principal', onclick: reservar }, 'Agendar una cita'),
-      retoque && h('button', { onclick: () => reservar([retoque.id], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
+      retoque && h('button', { onclick: () => reservar([retoque.id, ...servicios.filter(s => ultima.cita_extras?.some(x => x.nombre === s.nombre)).map(s => s.id)], fechaDe(Date.parse(ultima.inicia) + 15 * 864e5)) },
         `Agendar mi retoque de ${retoque.nombre}`)),
     h('h2', {}, 'Mis próximas citas'),
     !citas.length && h('div', { className: 'tarjeta estado-vacio' },
@@ -119,7 +119,7 @@ async function cancelar(c) {
 }
 
 // Pantalla común para elegir hora, confirmar y guardar.
-function elegirHora({ titulo, paso = null, extrasElegidos = [], inicial, servicioId, ignorar, textoBoton, guardar }) {
+function elegirHora({ titulo, paso = null, extrasElegidos = [], inicial, servicioId, ignorar, textoBoton, guardar, alCambiarDia }) {
   let elegida = null;
   const resumen = h('span', { className: 'resumen-fecha' });
   const boton = h('button', { className: 'principal', disabled: true, onclick: async () => {
@@ -133,7 +133,7 @@ function elegirHora({ titulo, paso = null, extrasElegidos = [], inicial, servici
     paso
       ? h('div', { className: 'pasos' }, h('span', { className: 'paso-num' }, String(paso)), h('h2', {}, titulo))
       : h('h2', {}, titulo),
-    selectorDeHora({ servicioId, extras: extrasElegidos, ...(inicial ? { inicial: inicial > hasta ? hasta : inicial } : {}), ignorar, hasta, cerrado, alElegir: iso => {
+    selectorDeHora({ servicioId, extras: extrasElegidos, ...(inicial ? { inicial: inicial > hasta ? hasta : inicial } : {}), ignorar, hasta, cerrado, alCambiarDia, alElegir: iso => {
       elegida = iso;
       boton.disabled = !iso;
       resumen.textContent = iso ? `${fechaLarga(fechaDe(iso))} · ${hora(iso)}` : '';
@@ -174,7 +174,7 @@ function reservar(iniciales = [], inicial) {
         }))),
       desglose([...suyos.map(s => [s.nombre, precioDe(s)]), ...mas.map(x => [x.nombre, x.precio])]),
       h('p', { className: 'suave' }, `Tu cita dura ${duracion(minutos)}. El valor es aproximado.`),
-      ...elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: elegidos[0], extrasElegidos: adicionales, inicial, textoBoton: 'Reservar cita',
+      ...elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: elegidos[0], extrasElegidos: adicionales, inicial, textoBoton: 'Reservar cita', alCambiarDia: d => { inicial = d; },
         guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: elegidos[0], p_inicia: iso, ...(adicionales.length ? { p_extras: adicionales } : {}) })) }),
     ].filter(Boolean));
   };

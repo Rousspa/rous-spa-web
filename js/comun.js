@@ -144,7 +144,7 @@ export function menuManosPies({ servicios, elegidos = [], detalle, alCambiar }) 
       return h('button', { type: 'button', className: `zona${s ? ' con' : ''}`, 'aria-expanded': String(abierto === zona),
         onclick: () => { abierto = abierto === zona ? null : zona; dibujar(); } },
         h('span', { className: 'icono', 'aria-hidden': 'true' }, icono), h('strong', {}, nombre),
-        h('span', { className: 'suave' }, s ? s.nombre : 'Toca para escoger'));
+        h('span', { className: 'suave' }, s ? s.nombre : ids().length ? 'Agregar (opcional)' : 'Toca para escoger'));
     })),
     ...(abierto ? [h('div', { className: 'grid-servicios' }, servicios.filter(s => s.zona === abierto || s.zona === 'ambos' || !s.zona).map(s =>
       h('button', { type: 'button', className: 'tarjeta-servicio', 'aria-pressed': String(sel[abierto] === s.id), onclick: () => {

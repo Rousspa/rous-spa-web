@@ -948,3 +948,6 @@ button.zona[aria-expanded="true"] { background: var(--rosa-claro, #f8e2dd); }
 .desglose > div { display: flex; justify-content: space-between; gap: 12px; }
 .desglose > div > :last-child { white-space: nowrap; }
 .desglose .suma { border-top: 1px solid var(--borde); padding-top: 8px; font-size: 18px; }
+
+/* Los nombres largos de los adicionales bajan de línea en vez de cortarse */
+button.chip { white-space: normal; max-width: 100%; text-align: center; }
