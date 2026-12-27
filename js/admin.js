@@ -674,7 +674,7 @@ async function ajustes() {
       h('button', { className: 'principal' }, s ? 'Guardar' : 'Agregar servicio'));
     return s ? h('details', { className: 'servicio' }, h('summary', {},
       h('span', { className: 'crece' }, `${s.nombre}${s.activo ? '' : ' (no disponible)'}`),
-      h('strong', {}, s.precio ? pesos(s.precio) : 'Sin precio')), formulario) : formulario;
+      h('strong', {}, `${duracion(s.minutos_base)} · ${s.precio ? pesos(s.precio) : 'Sin precio'}`)), formulario) : formulario;
   };
 
   const filaExtra = x => {
@@ -705,7 +705,7 @@ async function ajustes() {
   pintar(
     h('h1', {}, 'Ajustes'),
     h('h2', {}, 'Servicios y precios'),
-    h('p', { className: 'suave' }, 'Toca un servicio para cambiar su precio estándar.'),
+    h('p', { className: 'suave' }, 'Toca un servicio para cambiar su tiempo estándar (en minutos) y su precio.'),
     servicios.map(filaServicio),
     h('details', { className: 'servicio' }, h('summary', {}, '+ Crear un servicio nuevo'), filaServicio(null)),
     h('h2', {}, 'Reglas de reserva'),
