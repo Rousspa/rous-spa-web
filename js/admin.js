@@ -1,4 +1,4 @@
-import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
+import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, desglose, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
 import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 // El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
@@ -142,10 +142,11 @@ const detalleServicio = c => [c.servicios.nombre, ...(c.cita_extras ?? []).map(x
 
 // Marcar como atendida y anotar lo que pagó. Sirve también para corregir un pago.
 async function cobrar(c, volver = agenda) {
+  turnoCaja++;
   const sugerido = c.cobrado ?? (c.precio || await precioDeHoy(c));
   const [lv, valor] = campoDinero('¿Cuánto pagó?', { value: sugerido === 0 && c.cobrado == null ? '' : sugerido });
   let metodo = c.metodo_pago ?? '';
-  const opciones = h('div', { className: 'segmento' });
+  const opciones = h('div', { className: METODOS[metodo] && !['efectivo', 'transferencia', ''].includes(metodo) ? 'segmento tres' : 'segmento' });
   const dibujar = () => opciones.replaceChildren(...[...new Set(['efectivo', 'transferencia', c.metodo_pago].filter(Boolean))].map(v =>
     h('button', { type: 'button', 'aria-pressed': String(v === metodo), onclick: () => { metodo = v; dibujar(); } }, METODOS[v])));
   dibujar();
@@ -332,9 +333,21 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
     zona.replaceChildren(...(elegida && principal ? [formularioHora({ servicioId: principal, extras: mas, clientaId: elegida.id, textoBoton: 'Agendar', horaFija,
       guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: principal, p_inicia: iso, p_clienta: elegida.id, ...(mas.length ? { p_extras: mas } : {}) })) })]
       : elegida ? [h('p', { className: 'suave' }, 'Toca Manos o Pies y escoge el servicio.')] : []));
+    total();
+  };
+  // Suma con los precios propios de la clienta, si los tiene.
+  let turnoTotal = 0;
+  const suma = h('div');
+  const total = async () => {
+    const mio = ++turnoTotal;
+    const propios = elegida && elegidos.length ? await pedir(sb.from('precios_clienta').select('servicio_id, precio').eq('clienta_id', elegida.id)) : [];
+    if (mio !== turnoTotal) return;
+    const lineas = [...elegidos.map(id => ss.find(s => s.id === id)).map(s => [s.nombre, propios.find(p => p.servicio_id === s.id)?.precio ?? s.precio]),
+      ...xs.filter(x => con.has(x.id)).map(x => [x.nombre, x.precio])];
+    suma.replaceChildren(...(lineas.length ? [desglose(lineas)] : []));
   };
   elegir(cs.find(x => x.id === clientaId) ?? null);
-  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, menu, chipsExtras, zona, h('button', { onclick: agenda }, 'Volver'));
+  pintar(h('h1', {}, 'Nueva cita'), lc, resultados, menu, chipsExtras, suma, zona, h('button', { onclick: agenda }, 'Volver'));
 }
 
 const FILTROS = {
@@ -473,12 +486,12 @@ async function ficha(c, todas) {
   if (c?.user_id && !c.perfilada && sinCuenta.length) {
     const [lv, v] = campo('¿Ya la tenías registrada? Únela con su ficha', { tag: 'select' });
     v.append(h('option', { value: '' }, 'No, es nueva'), ...sinCuenta.map(x => h('option', { value: x.id }, `${nombreAdmin(x)} ${x.telefono}`)));
-    vincular = h('div', { className: 'tarjeta' }, lv, h('button', { type: 'button', onclick: async () => {
+    vincular = h('div', { className: 'tarjeta' }, lv, h('button', { type: 'button', onclick: unaVez(async () => {
       if (!v.value) return aviso('Elige primero la ficha.');
       if (!confirm('¿Unir esta cuenta con la ficha elegida?')) return;
       await pedir(sb.rpc('vincular_cuenta', { p_ficha_nueva: c.id, p_ficha_existente: v.value }));
       aviso('Cuenta unida.'); await clientas();
-    } }, 'Unir'));
+    }) }, 'Unir'));
   }
 
   pintar(
@@ -591,14 +604,14 @@ function editorHorario(horarios, guardar) {
     h('span', { className: 'suave' }, 'Las clientas solo pueden reservar dentro de este horario. Tú puedes agendar a cualquier hora. Las citas ya agendadas no cambian.'));
 }
 
-let mes = hoy().slice(0, 7);
+let mes = hoy().slice(0, 7), turnoCaja = 0;
 async function caja() {
   marcar('Caja');
   const otroMes = n => { const d = new Date(Date.parse(mes + '-15T12:00:00Z') + n * 30 * 864e5); return d.toISOString().slice(0, 7); };
-  const pedido = mes;
+  const pedido = ++turnoCaja;
   const citas = await pedir(sb.from('citas').select(CAMPOS_CITA).eq('estado', 'atendida')
     .gte('inicia', instante(mes + '-01', '00:00')).lt('inicia', instante(otroMes(1) + '-01', '00:00')).order('inicia', { ascending: false }));
-  if (!enPestana('Caja') || pedido !== mes) return; // llegó tarde: ya se está viendo otro mes
+  if (!enPestana('Caja') || pedido !== turnoCaja) return; // llegó tarde: ya se está viendo otra cosa
   const suma = lista => lista.reduce((t, c) => t + (c.cobrado ?? 0), 0);
   const titulo = new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(mes + '-15T12:00:00Z'));
   const sinPago = citas.filter(c => c.cobrado == null);

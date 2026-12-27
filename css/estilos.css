@@ -940,3 +940,11 @@ button.zona .icono { font-size: 34px; line-height: 1.1; }
 button.zona .suave { font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
 button.zona.con { border: 2px solid var(--rosa-spa-oscuro); }
 button.zona[aria-expanded="true"] { background: var(--rosa-claro, #f8e2dd); }
+
+/* "No asistió" se muestra angosta para que se pueda agendar en el espacio que quedó libre */
+.rejilla-dia .evento.no_asistio { left: 62% !important; }
+
+.desglose { gap: 6px; }
+.desglose > div { display: flex; justify-content: space-between; gap: 12px; }
+.desglose > div > :last-child { white-space: nowrap; }
+.desglose .suma { border-top: 1px solid var(--borde); padding-top: 8px; font-size: 18px; }

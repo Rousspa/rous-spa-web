@@ -158,6 +158,15 @@ export function menuManosPies({ servicios, elegidos = [], detalle, alCambiar }) 
   return caja;
 }
 
+// Lo escogido, renglón por renglón, con la suma. lineas = [[nombre, precio]].
+export function desglose(lineas) {
+  const total = lineas.reduce((t, [, p]) => t + p, 0);
+  const sinPrecio = lineas.some(([, p]) => !p);
+  return h('div', { className: 'tarjeta desglose' },
+    lineas.map(([n, p]) => h('div', {}, h('span', {}, n), h('span', {}, p ? pesos(p) : 'Por confirmar'))),
+    total > 0 && h('div', { className: 'suma' }, h('strong', {}, sinPrecio ? 'Total sin lo pendiente' : 'Total'), h('strong', {}, pesos(total))));
+}
+
 export function campo(texto, props) {
   const entrada = h(props.tag || 'input', { ...props, tag: null });
   return [h('label', {}, texto, entrada), entrada];
@@ -167,10 +176,13 @@ export function campo(texto, props) {
 const conPuntos = v => { const n = String(v ?? '').replace(/\D/g, '').slice(0, 8); return n && Number(n).toLocaleString('es-CO'); };
 export function campoDinero(texto, props) {
   const [etiqueta, entrada] = campo(texto, { ...props, type: 'text', inputMode: 'numeric', value: conPuntos(props.value),
-    placeholder: conPuntos(props.placeholder), oninput: ev => { ev.target.value = conPuntos(ev.target.value); } });
+    placeholder: conPuntos(props.placeholder), // Se ordena al salir del campo: hacerlo mientras se escribe movía el cursor.
+    oninput: ev => ev.target.setCustomValidity(dinero(ev.target) > 10000000 ? 'El máximo es 10.000.000.' : ''),
+    onchange: ev => { ev.target.value = conPuntos(dinero(ev.target) || ev.target.value); } });
   return [etiqueta, entrada];
 }
-export const dinero = entrada => Number(entrada.value.replace(/\D/g, ''));
+// Ignora los centavos ("50.000,00").
+export const dinero = entrada => Number(entrada.value.replace(/,\d{0,2}\s*$/, '').replace(/\D/g, ''));
 
 // Países con su indicativo. Los nombres los pone el navegador en español.
 const INDICATIVOS = { CO: '57', VE: '58', EC: '593', PE: '51', PA: '507', CR: '506', MX: '52', US: '1', CA: '1', DO: '1', ES: '34',

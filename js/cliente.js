@@ -1,4 +1,4 @@
-import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, menuManosPies, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
+import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, menuManosPies, desglose, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
 
 let cuenta, clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
@@ -163,7 +163,6 @@ function reservar(iniciales = [], inicial) {
     if (!suyos.length) return resto.replaceChildren();
     const mas = extras.filter(x => con.includes(x.id));
     const minutos = suyos.reduce((t, s) => t + minutosDe(s), 0) + mas.reduce((t, x) => t + x.minutos, 0);
-    const valor = suyos.reduce((t, s) => t + precioDe(s), 0) + mas.reduce((t, x) => t + x.precio, 0);
     // El primer servicio va como principal; los demás viajan junto con los extras.
     const adicionales = [...elegidos.slice(1), ...con];
     resto.replaceChildren(...[
@@ -173,7 +172,8 @@ function reservar(iniciales = [], inicial) {
           con = con.includes(x.id) ? con.filter(id => id !== x.id) : [...con, x.id];
           const y = scrollY; dibujar(); scrollTo(0, y);
         }))),
-      h('p', { className: 'suave' }, `${suyos.map(s => s.nombre).join(' + ')}. Tu cita dura ${duracion(minutos)}${valor ? `. Valor aproximado: ${pesos(valor)}` : ''}.`),
+      desglose([...suyos.map(s => [s.nombre, precioDe(s)]), ...mas.map(x => [x.nombre, x.precio])]),
+      h('p', { className: 'suave' }, `Tu cita dura ${duracion(minutos)}. El valor es aproximado.`),
       ...elegirHora({ paso: 2, titulo: 'Elige día y hora', servicioId: elegidos[0], extrasElegidos: adicionales, inicial, textoBoton: 'Reservar cita',
         guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: elegidos[0], p_inicia: iso, ...(adicionales.length ? { p_extras: adicionales } : {}) })) }),
     ].filter(Boolean));
