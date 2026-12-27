@@ -1,4 +1,4 @@
-import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez } from './comun.js';
+import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto } from './comun.js';
 
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 let dia = hoy();
@@ -47,12 +47,12 @@ async function agenda() {
 function tarjetaCita(c, conFecha = false) {
   const estado = async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); };
   const activa = c.estado === 'pendiente' || c.estado === 'confirmada';
-  const tel = c.clientas.telefono.replace(/\D/g, '');
+  const wa = enlaceWhatsApp(c.clientas.telefono);
   return h('div', { className: 'tarjeta' },
     h('strong', {}, `${conFecha ? fechaLarga(fechaDe(c.inicia)) + ', ' : ''}${hora(c.inicia)} a ${hora(c.termina)}`),
     h('span', {}, `${c.clientas.nombre} · ${c.servicios.nombre}`),
     h('span', { className: 'suave' }, c.estado),
-    tel && h('a', { href: `https://wa.me/${tel.length === 10 ? '57' + tel : tel}`, target: '_blank', rel: 'noopener' }, 'Escribir por WhatsApp'),
+    wa && h('a', { href: wa, target: '_blank', rel: 'noopener' }, 'Escribir por WhatsApp'),
     activa && h('div', { className: 'fila' },
       c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: () => estado('confirmada') }, 'Confirmar'),
       c.estado === 'confirmada' && h('button', { className: 'crece', onclick: () => estado('atendida') }, 'Atendida'),
@@ -93,7 +93,7 @@ function mover(c) {
 
 async function nuevaCita() {
   const [cs, ss] = await Promise.all([
-    pedir(sb.from('clientas').select('id, nombre').order('nombre')),
+    pedir(sb.from('clientas').select('id, nombre').eq('activa', true).order('nombre')),
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
   ]);
   if (!cs.length) return aviso('Primero agrega una clienta.');
@@ -111,32 +111,77 @@ async function nuevaCita() {
   pintar(h('h1', {}, 'Nueva cita'), lc, ls, zona, h('button', { onclick: agenda }, 'Volver'));
 }
 
+const FILTROS = {
+  Todas: () => true,
+  'Sin perfilar': c => c.activa && !c.perfilada,
+  Activas: c => c.activa && c.perfilada,
+  Inactivas: c => !c.activa,
+};
+let filtro = 'Todas';
+const estadoDe = c => !c.activa ? 'Inactiva' : c.perfilada ? c.tipo : 'Sin perfilar (no puede reservar todavía)';
+
 async function clientas() {
   marcar('Clientas');
   const todas = await pedir(sb.from('clientas').select('*').order('perfilada').order('nombre'));
-  const [lb, buscar] = campo('Buscar', { type: 'search', placeholder: 'Nombre o teléfono' });
+  const [lb, buscar] = campo('Buscar', { type: 'search', placeholder: 'Nombre, correo o teléfono' });
+  const chips = h('div', { className: 'fila' });
   const lista = h('div', { className: 'lista' });
   const dibujar = () => {
     const q = buscar.value.trim().toLowerCase();
-    lista.replaceChildren(...todas.filter(c => `${c.nombre} ${c.telefono}`.toLowerCase().includes(q)).map(c =>
+    chips.replaceChildren(...Object.entries(FILTROS).map(([t, f]) =>
+      chip(`${t} (${todas.filter(f).length})`, t === filtro, () => { filtro = t; dibujar(); })));
+    const vistas = todas.filter(FILTROS[filtro]).filter(c => `${c.nombre} ${c.correo} ${c.telefono}`.toLowerCase().includes(q));
+    lista.replaceChildren(...(vistas.length ? vistas.map(c =>
       h('button', { className: 'tarjeta', onclick: () => ficha(c, todas) },
         h('strong', {}, c.nombre),
-        h('span', { className: 'suave' }, c.perfilada ? `${c.tipo} · ${c.telefono}` : 'Sin perfilar (no puede reservar todavía)'))));
+        h('span', { className: 'suave' }, [c.correo, c.telefono, nombrePais(c.pais)].filter(Boolean).join(' · ')),
+        h('span', { className: 'suave' }, `${estadoDe(c)}${c.user_id ? '' : ' · sin cuenta en la app'}`)))
+      : [h('p', { className: 'suave' }, 'No hay clientas aquí.')]));
   };
   buscar.addEventListener('input', dibujar);
   dibujar();
   pintar(h('h1', {}, 'Clientas'),
-    h('button', { className: 'principal', onclick: () => ficha(null, todas) }, 'Agregar clienta'), lb, lista);
+    h('button', { className: 'principal', onclick: () => ficha(null, todas) }, 'Agregar clienta'), lb, chips, lista);
+}
+
+// Inactivar conserva el historial; eliminar lo borra todo, incluida su cuenta.
+function accionesClienta(c, citas) {
+  const proximas = citas.filter(x => ['pendiente', 'confirmada'].includes(x.estado) && new Date(x.inicia) > new Date());
+  const alternar = unaVez(async () => {
+    if (c.activa) {
+      if (!confirm(`¿Inactivar a ${c.nombre}? No podrá reservar. Su historial se conserva.`)) return;
+      await pedir(sb.from('clientas').update({ activa: false }).eq('id', c.id));
+      if (proximas.length && confirm(`Tiene ${proximas.length} cita(s) próxima(s). ¿Cancelarlas también?`)) {
+        for (const x of proximas) await pedir(sb.rpc('cancelar_cita', { p_cita: x.id }));
+      }
+      aviso('Clienta inactivada.');
+    } else {
+      await pedir(sb.from('clientas').update({ activa: true }).eq('id', c.id));
+      aviso('Clienta activada.');
+    }
+    await clientas();
+  });
+  const eliminar = unaVez(async () => {
+    if (!confirm(`¿Eliminar a ${c.nombre}? Se borran sus ${citas.length} cita(s), sus notas y su cuenta. No se puede deshacer.`)) return;
+    await pedir(sb.rpc('eliminar_clienta', { p_clienta: c.id }));
+    aviso('Clienta eliminada.');
+    await clientas();
+  });
+  return h('div', { className: 'fila' },
+    h('button', { type: 'button', className: 'crece', onclick: alternar }, c.activa ? 'Inactivar' : 'Activar'),
+    h('button', { type: 'button', className: 'crece', onclick: eliminar }, 'Eliminar'));
 }
 
 async function ficha(c, todas) {
-  const [servicios, tiempos, nota] = await Promise.all([
+  const [servicios, tiempos, nota, citas] = await Promise.all([
     pedir(sb.from('servicios').select('*').eq('activo', true).order('minutos_base')),
     c ? pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', c.id)) : [],
     c ? pedir(sb.from('notas_clienta').select('texto').eq('clienta_id', c.id).maybeSingle()) : null,
+    c ? pedir(sb.from('citas').select('*, servicios(nombre)').eq('clienta_id', c.id).order('inicia', { ascending: false })) : [],
   ]);
   const propios = new Map(tiempos.map(t => [t.servicio_id, t.minutos]));
   const [ln, nombre] = campo('Nombre completo', { value: c?.nombre ?? '', required: true, maxLength: 120 });
+  const [lpa, pais] = selectorPais(c?.pais);
   const [lt, tel] = campo('WhatsApp', { type: 'tel', value: c?.telefono ?? '', maxLength: 30 });
   const [lc, correo] = campo('Correo', { type: 'email', value: c?.correo ?? '', maxLength: 200 });
   const [lo, notas] = campo('Notas (solo tú las ves en el panel)', { tag: 'textarea', value: nota?.texto ?? '' });
@@ -162,9 +207,10 @@ async function ficha(c, todas) {
 
   pintar(
     h('h1', {}, c ? c.nombre : 'Nueva clienta'),
+    c && h('p', { className: 'suave' }, `${estadoDe(c)} · registrada el ${fechaLarga(fechaDe(c.creada_en))}`),
     vincular,
     h('form', { className: 'lista', onsubmit: unaVez(async () => {
-      const datos = { nombre: nombre.value.trim(), telefono: tel.value.trim(), correo: correo.value.trim(),
+      const datos = { nombre: nombre.value.trim(), pais: pais.value, telefono: telefonoCompleto(pais.value, tel.value), correo: correo.value.trim(),
         tipo: tipo.value.trim() || 'Estándar', perfilada: habilitada.checked };
       const guardada = await pedir(c
         ? sb.from('clientas').update(datos).eq('id', c.id).select().single()
@@ -177,13 +223,21 @@ async function ficha(c, todas) {
       if (sin.length) await pedir(sb.from('tiempos_clienta').delete().eq('clienta_id', c.id).in('servicio_id', sin));
       aviso('Perfil guardado.'); await clientas();
     }) },
-      ln, lt, lc, lti,
+      lpa, ln, lt, lc,
+      c?.user_id && h('p', { className: 'suave' }, 'Cambiar este correo no cambia el que usa para entrar a la app.'),
+      lti,
       h('label', { className: 'fila', style: 'flex-direction:row' }, habilitada, 'Puede reservar en línea'),
       h('h2', {}, 'Duración de sus citas'),
       h('p', { className: 'suave' }, 'En minutos. Vacío usa el tiempo normal.'),
       duraciones.map(d => d.l),
       lo,
       h('button', { className: 'principal' }, 'Guardar perfil')),
+    citas.length > 0 && h('details', {}, h('summary', {}, `Historial de citas (${citas.length})`),
+      h('div', { className: 'lista' }, citas.map(x => h('div', { className: 'tarjeta' },
+        h('strong', {}, x.servicios.nombre),
+        h('span', {}, `${fechaLarga(fechaDe(x.inicia))}, ${hora(x.inicia)}`),
+        h('span', { className: 'suave' }, x.estado))))),
+    c && accionesClienta(c, citas),
     h('button', { onclick: clientas }, 'Volver'));
 }
 

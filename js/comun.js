@@ -124,10 +124,31 @@ export function campo(texto, props) {
   return [h('label', {}, texto, entrada), entrada];
 }
 
+// Países con su indicativo. Los nombres los pone el navegador en español.
+const INDICATIVOS = { CO: '57', VE: '58', EC: '593', PE: '51', PA: '507', CR: '506', MX: '52', US: '1', CA: '1', DO: '1', ES: '34',
+  CL: '56', AR: '54', BR: '55', BO: '591', PY: '595', UY: '598', GT: '502', HN: '504', SV: '503', NI: '505', CU: '53',
+  IT: '39', FR: '33', DE: '49', GB: '44', PT: '351', NL: '31', CH: '41', AU: '61' };
+const region = new Intl.DisplayNames(['es'], { type: 'region' });
+export const nombrePais = c => (c in INDICATIVOS ? region.of(c) : 'Otro país');
+export function selectorPais(valor = 'CO') {
+  const [l, e] = campo('País', { tag: 'select' });
+  const codigos = Object.keys(INDICATIVOS).sort((a, b) => (b === 'CO') - (a === 'CO') || nombrePais(a).localeCompare(nombrePais(b), 'es'));
+  e.append(...codigos.map(c => h('option', { value: c }, `${nombrePais(c)} (+${INDICATIVOS[c]})`)), h('option', { value: 'ZZ' }, 'Otro país'));
+  e.value = valor in INDICATIVOS ? valor : 'ZZ';
+  return [l, e];
+}
+// Guarda el número con indicativo para que WhatsApp funcione desde cualquier país.
+export function telefonoCompleto(pais, numero) {
+  const n = numero.trim();
+  if (!n || n.startsWith('+') || !INDICATIVOS[pais]) return n;
+  return `+${INDICATIVOS[pais]} ${n.replace(/^0+/, '')}`;
+}
+
 export function formularioDeAcceso({ permitirRegistro }) {
   let registro = false;
   const dibujar = () => {
     const [lNombre, nombre] = campo('Nombre completo', { required: true, maxLength: 120, autocomplete: 'name' });
+    const [lPais, pais] = selectorPais();
     const [lTel, tel] = campo('WhatsApp', { type: 'tel', required: true, maxLength: 30, autocomplete: 'tel' });
     const [lCorreo, correo] = campo('Correo', { type: 'email', required: true, autocomplete: 'email' });
     const [lClave, clave] = campo('Contraseña (mínimo 8)', { type: 'password', required: true, minLength: 8, autocomplete: registro ? 'new-password' : 'current-password' });
@@ -140,13 +161,13 @@ export function formularioDeAcceso({ permitirRegistro }) {
           ev.preventDefault();
           enviar.disabled = true;
           const { data, error } = registro
-            ? await sb.auth.signUp({ email: correo.value, password: clave.value, options: { data: { nombre: nombre.value.trim(), telefono: tel.value.trim() } } })
+            ? await sb.auth.signUp({ email: correo.value, password: clave.value, options: { data: { nombre: nombre.value.trim(), telefono: telefonoCompleto(pais.value, tel.value), pais: pais.value } } })
             : await sb.auth.signInWithPassword({ email: correo.value, password: clave.value });
           enviar.disabled = false;
           if (error) return aviso(error.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos.' : error.message);
           if (registro && !data.session) aviso('Revisa tu correo para confirmar la cuenta.');
         },
-      }, registro && [lNombre, lTel], lCorreo, lClave, enviar),
+      }, registro && [lPais, lNombre, lTel], lCorreo, lClave, enviar),
       permitirRegistro && h('button', { onclick: () => { registro = !registro; dibujar(); } }, registro ? 'Ya tengo cuenta' : 'Soy nueva, quiero registrarme'));
   };
   dibujar();
@@ -175,7 +196,8 @@ export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
 
 export const enlaceWhatsApp = (numero, texto) => {
   const n = String(numero).replace(/\D/g, '');
-  return n && `https://wa.me/${n.length === 10 ? '57' + n : n}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
+  // Un número de 10 cifras sin "+" se toma como colombiano.
+  return n && `https://wa.me/${n.length === 10 && !String(numero).trim().startsWith('+') ? '57' + n : n}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
 };
 
 // Instalar como aplicación (PWA). Android y Chrome ofrecen el botón; en iPhone se hace desde Compartir.

@@ -1,4 +1,4 @@
-import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp } from './comun.js';
+import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto } from './comun.js';
 
 let clienta, ajustes, servicios, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida' };
@@ -29,6 +29,11 @@ const botonWhatsApp = () => ajustes.whatsapp && h('a', { className: 'boton', tar
 const puedeCambiar = c => ['pendiente', 'confirmada'].includes(c.estado) && new Date(c.inicia) - Date.now() >= ajustes.horas_cancelacion * 36e5;
 
 async function portada() {
+  if (!clienta.activa) {
+    return pintar(h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
+      h('div', { className: 'tarjeta' }, 'Tu cuenta está inactiva. Escríbele a Alejandra para volver a reservar.'),
+      botonWhatsApp(), enlaceAdmin());
+  }
   if (!clienta.perfilada) {
     return pintar(
       h('h1', {}, '¡Gracias por registrarte!'),
@@ -58,13 +63,16 @@ async function portada() {
 function misDatos() {
   const [ln, nombre] = campo('Nombre completo', { value: clienta.nombre, required: true, maxLength: 120 });
   const [lt, tel] = campo('WhatsApp', { value: clienta.telefono, type: 'tel', maxLength: 30 });
+  const [lp, pais] = selectorPais(clienta.pais);
   return h('details', {}, h('summary', {}, 'Mis datos'),
     h('form', { className: 'tarjeta', onsubmit: async ev => {
       ev.preventDefault();
-      await pedir(sb.rpc('actualizar_mis_datos', { p_nombre: nombre.value.trim(), p_telefono: tel.value.trim() }));
-      Object.assign(clienta, { nombre: nombre.value.trim(), telefono: tel.value.trim() });
+      const datos = { nombre: nombre.value.trim(), telefono: telefonoCompleto(pais.value, tel.value), pais: pais.value };
+      await pedir(sb.rpc('actualizar_mis_datos', { p_nombre: datos.nombre, p_telefono: datos.telefono, p_pais: datos.pais }));
+      Object.assign(clienta, datos);
+      tel.value = datos.telefono;
       aviso('Datos guardados.');
-    } }, ln, lt, h('button', {}, 'Guardar')));
+    } }, lp, ln, lt, h('button', {}, 'Guardar')));
 }
 
 async function cancelar(c) {
