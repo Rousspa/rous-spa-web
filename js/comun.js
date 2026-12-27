@@ -3,6 +3,11 @@ import { SUPABASE_URL, SUPABASE_KEY, ZONA } from './config.js';
 import { vigilarVersion } from './actualizar.js';
 
 // Se lee antes de crear el cliente, que borra la dirección al usarla.
+// Una sola dirección: las antiguas llevan a rousspa.com conservando la página.
+if (['rousspa.github.io', 'www.rousspa.com'].includes(location.hostname)) {
+  location.replace('https://rousspa.com/' + location.pathname.split('/').pop() + location.search + location.hash);
+}
+
 let recuperando = location.hash.includes('type=recovery');
 let enlaceVencido = location.hash.includes('error_code=');
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
