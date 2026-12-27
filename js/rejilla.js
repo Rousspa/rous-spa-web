@@ -28,7 +28,8 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
       abierto.map(x => h('div', { className: 'abierto', style: caja(enMinutos(x.abre), enMinutos(x.cierra)) })),
       bloqueos.filter(b => fechaDe(b.inicia) === f).map(b =>
         h('div', { className: 'bloqueado', style: caja(minutos(b.inicia), minutos(b.termina) || 1440) }, b.motivo || 'Bloqueado')),
-      visibles.filter(c => fechaDe(c.inicia) === f).map(c => evento(c)));
+      // Las de "No asistió" van primero: si el espacio se volvió a usar, la nueva queda encima.
+      visibles.filter(c => fechaDe(c.inicia) === f).sort((a, b) => (b.estado === 'no_asistio') - (a.estado === 'no_asistio')).map(c => evento(c)));
     col.addEventListener('click', ev => {
       if (ev.target.closest('.evento')) return;
       const m = desde + (ev.clientY - col.getBoundingClientRect().top) / ALTO;

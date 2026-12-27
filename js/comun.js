@@ -131,6 +131,15 @@ export function campo(texto, props) {
   return [h('label', {}, texto, entrada), entrada];
 }
 
+// Campo de dinero: muestra 50.000 y acepta lo que se escriba con o sin puntos.
+const conPuntos = v => { const n = String(v ?? '').replace(/\D/g, '').slice(0, 8); return n && Number(n).toLocaleString('es-CO'); };
+export function campoDinero(texto, props) {
+  const [etiqueta, entrada] = campo(texto, { ...props, type: 'text', inputMode: 'numeric', value: conPuntos(props.value),
+    placeholder: conPuntos(props.placeholder), oninput: ev => { ev.target.value = conPuntos(ev.target.value); } });
+  return [etiqueta, entrada];
+}
+export const dinero = entrada => Number(entrada.value.replace(/\D/g, ''));
+
 // Países con su indicativo. Los nombres los pone el navegador en español.
 const INDICATIVOS = { CO: '57', VE: '58', EC: '593', PE: '51', PA: '507', CR: '506', MX: '52', US: '1', CA: '1', DO: '1', ES: '34',
   CL: '56', AR: '54', BR: '55', BO: '591', PY: '595', UY: '598', GT: '502', HN: '504', SV: '503', NI: '505', CU: '53',

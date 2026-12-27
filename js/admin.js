@@ -1,4 +1,4 @@
-import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
+import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
 import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 // El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
@@ -143,14 +143,17 @@ const detalleServicio = c => [c.servicios.nombre, ...(c.cita_extras ?? []).map(x
 // Marcar como atendida y anotar lo que pagó. Sirve también para corregir un pago.
 async function cobrar(c, volver = agenda) {
   const sugerido = c.cobrado ?? (c.precio || await precioDeHoy(c));
-  const [lv, valor] = campo('¿Cuánto pagó?', { type: 'number', inputMode: 'numeric', min: 0, max: 10000000, step: 500, value: sugerido || '' });
+  const [lv, valor] = campoDinero('¿Cuánto pagó?', { value: sugerido === 0 && c.cobrado == null ? '' : sugerido });
   let metodo = c.metodo_pago ?? '';
   const opciones = h('div', { className: 'segmento' });
-  const dibujar = () => opciones.replaceChildren(...['efectivo', 'transferencia'].map(v =>
+  const dibujar = () => opciones.replaceChildren(...[...new Set(['efectivo', 'transferencia', c.metodo_pago].filter(Boolean))].map(v =>
     h('button', { type: 'button', 'aria-pressed': String(v === metodo), onclick: () => { metodo = v; dibujar(); } }, METODOS[v])));
   dibujar();
+  let guardando = false; // un solo guardado a la vez entre los dos botones
   const guardarPago = async (cobrado, como) => {
-    await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id));
+    if (guardando) return;
+    guardando = true;
+    try { await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id)); } finally { guardando = false; }
     aviso(cobrado === null ? 'Cita terminada, sin pago todavía.' : 'Pago guardado en la caja.');
     ofrecerRetoque(c, volver);
   };
@@ -158,7 +161,7 @@ async function cobrar(c, volver = agenda) {
     h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
       if (valor.value === '') return aviso('Escribe cuánto pagó.');
       if (!metodo) return aviso('Elige efectivo o transferencia.');
-      await guardarPago(Number(valor.value), metodo);
+      await guardarPago(dinero(valor), metodo);
     }) }, lv, h('span', { className: 'suave' }, '¿Cómo pagó?'), opciones,
       h('button', { className: 'principal' }, 'Guardar en la caja'),
       h('button', { type: 'button', onclick: unaVez(() => guardarPago(null, null)) }, 'Todavía no ha pagado')),
@@ -291,9 +294,13 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
     const [ln, n] = campo('Nombre', { value: sugerido, required: true, maxLength: 120 });
     const [lt, t] = campo('WhatsApp', { type: 'tel', maxLength: 24 });
     const [li, i] = campo('Identificador (solo tú lo ves)', { maxLength: 60 });
+    let nueva; // si falla el identificador, al reintentar no se crea otra
     resultados.replaceChildren(h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
-      const nueva = await pedir(sb.from('clientas').insert({ nombre: n.value.trim(), telefono: telefonoCompleto('CO', t.value), perfilada: true }).select('id, nombre, telefono').single());
-      cs.push(nueva); // ya existe: si falla el identificador, no se duplica
+      if (!n.value.trim()) return aviso('Escribe el nombre.');
+      const datos = { nombre: n.value.trim(), telefono: telefonoCompleto('CO', t.value), perfilada: true };
+      const creada = !nueva;
+      nueva = await pedir((creada ? sb.from('clientas').insert(datos) : sb.from('clientas').update(datos).eq('id', nueva.id)).select('id, nombre, telefono').single());
+      if (creada) cs.push(nueva);
       if (i.value.trim()) {
         await pedir(sb.from('notas_clienta').upsert({ clienta_id: nueva.id, identificador: i.value.trim() }));
         nueva.notas_clienta = { identificador: i.value.trim() };
@@ -316,7 +323,7 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null } 
   const cambiar = () => zona.replaceChildren(...(elegida ? [formularioHora({ servicioId: s.value, extras: [...con], clientaId: elegida.id, textoBoton: 'Agendar', horaFija,
     guardar: iso => pedir(sb.rpc('reservar_cita', { p_servicio: s.value, p_inicia: iso, p_clienta: elegida.id, ...(con.size ? { p_extras: [...con] } : {}) })) })] : []));
   s.addEventListener('change', cambiar);
-  if (servicioId) s.value = servicioId;
+  if (ss.some(x => x.id === servicioId)) s.value = servicioId;
   pintarExtras();
   elegir(cs.find(x => x.id === clientaId) ?? null);
   pintar(h('h1', {}, 'Nueva cita'), lc, resultados, ls, chipsExtras, zona, h('button', { onclick: agenda }, 'Volver'));
@@ -411,7 +418,8 @@ function accionesClienta(c, citas) {
     await clientas();
   });
   const eliminar = unaVez(async () => {
-    if (!confirm(`¿Eliminar a ${nombreAdmin(c)}? Se borran sus ${citas.length} cita(s), sus notas y su cuenta. No se puede deshacer.`)) return;
+    const pagado = citas.reduce((t, x) => t + (x.cobrado ?? 0), 0);
+    if (!confirm(`¿Eliminar a ${nombreAdmin(c)}? Se borran sus ${citas.length} cita(s), sus notas y su cuenta.${pagado ? ` Ojo: también salen de la Caja ${pesos(pagado)} que ya pagó. Para conservarlos, mejor inactívala.` : ''} No se puede deshacer.`)) return;
     await pedir(sb.rpc('eliminar_clienta', { p_clienta: c.id }));
     aviso('Clienta eliminada.');
     await clientas();
@@ -448,8 +456,7 @@ async function ficha(c, todas) {
 
   const suyos = new Map(precios.map(p => [p.servicio_id, p.precio]));
   const valores = servicios.map(s => {
-    const [l, e] = campo(`${s.nombre} (estándar: ${pesos(s.precio)})`,
-      { type: 'number', inputMode: 'numeric', min: 0, max: 10000000, step: 500, value: suyos.get(s.id) ?? '', placeholder: s.precio });
+    const [l, e] = campoDinero(`${s.nombre} (estándar: ${pesos(s.precio)})`, { value: suyos.get(s.id) ?? '', placeholder: s.precio });
     return { s, l, e };
   });
 
@@ -459,7 +466,8 @@ async function ficha(c, todas) {
     const [lv, v] = campo('¿Ya la tenías registrada? Únela con su ficha', { tag: 'select' });
     v.append(h('option', { value: '' }, 'No, es nueva'), ...sinCuenta.map(x => h('option', { value: x.id }, `${nombreAdmin(x)} ${x.telefono}`)));
     vincular = h('div', { className: 'tarjeta' }, lv, h('button', { type: 'button', onclick: async () => {
-      if (!v.value || !confirm('¿Unir esta cuenta con la ficha elegida?')) return;
+      if (!v.value) return aviso('Elige primero la ficha.');
+      if (!confirm('¿Unir esta cuenta con la ficha elegida?')) return;
       await pedir(sb.rpc('vincular_cuenta', { p_ficha_nueva: c.id, p_ficha_existente: v.value }));
       aviso('Cuenta unida.'); await clientas();
     } }, 'Unir'));
@@ -488,7 +496,7 @@ async function ficha(c, todas) {
       if (sin.length) await pedir(sb.from('tiempos_clienta').delete().eq('clienta_id', c.id).in('servicio_id', sin));
       const pon = valores.filter(v => v.e.value !== '');
       const quita = valores.filter(v => v.e.value === '').map(v => v.s.id);
-      if (pon.length) await pedir(sb.from('precios_clienta').upsert(pon.map(v => ({ clienta_id: c.id, servicio_id: v.s.id, precio: Number(v.e.value) }))));
+      if (pon.length) await pedir(sb.from('precios_clienta').upsert(pon.map(v => ({ clienta_id: c.id, servicio_id: v.s.id, precio: dinero(v.e) }))));
       if (quita.length) await pedir(sb.from('precios_clienta').delete().eq('clienta_id', c.id).in('servicio_id', quita));
       aviso('Perfil guardado.'); await clientas();
     }) },
@@ -579,9 +587,10 @@ let mes = hoy().slice(0, 7);
 async function caja() {
   marcar('Caja');
   const otroMes = n => { const d = new Date(Date.parse(mes + '-15T12:00:00Z') + n * 30 * 864e5); return d.toISOString().slice(0, 7); };
+  const pedido = mes;
   const citas = await pedir(sb.from('citas').select(CAMPOS_CITA).eq('estado', 'atendida')
     .gte('inicia', instante(mes + '-01', '00:00')).lt('inicia', instante(otroMes(1) + '-01', '00:00')).order('inicia', { ascending: false }));
-  if (!enPestana('Caja')) return;
+  if (!enPestana('Caja') || pedido !== mes) return; // llegó tarde: ya se está viendo otro mes
   const suma = lista => lista.reduce((t, c) => t + (c.cobrado ?? 0), 0);
   const titulo = new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(mes + '-15T12:00:00Z'));
   const sinPago = citas.filter(c => c.cobrado == null);
@@ -594,7 +603,7 @@ async function caja() {
       h('button', { type: 'button', 'aria-label': 'Mes siguiente', onclick: () => ir(1) }, '›')),
     h('div', { className: 'tarjeta' },
       h('span', { className: 'suave' }, 'Recibido en el mes'), h('strong', { className: 'total' }, pesos(suma(citas))),
-      h('span', {}, `Hoy: ${pesos(suma(citas.filter(c => fechaDe(c.inicia) === hoy())))} · ${citas.length} cita(s) atendida(s)`),
+      h('span', {}, `${mes === hoy().slice(0, 7) ? `Hoy: ${pesos(suma(citas.filter(c => fechaDe(c.inicia) === hoy())))} · ` : ''}${citas.length} cita(s) atendida(s)`),
       Object.entries(METODOS).map(([v, t]) => [t, suma(citas.filter(c => c.metodo_pago === v))])
         .filter(([, total]) => total).map(([t, total]) => h('span', { className: 'suave' }, `${t}: ${pesos(total)}`))),
     sinPago.length > 0 && h('p', { className: 'insignia pendiente' }, `${sinPago.length} sin pago registrado`),
@@ -632,10 +641,10 @@ async function ajustes() {
   const filaServicio = s => {
     const [ln, n] = campo('Nombre', { value: s?.nombre ?? '', required: true });
     const [lm, m] = campo('Minutos', { type: 'number', min: 5, max: 480, step: 5, value: s?.minutos_base ?? 60, required: true });
-    const [lp, p] = campo('Precio (0 = no mostrar)', { type: 'number', inputMode: 'numeric', min: 0, max: 10000000, step: 500, value: s?.precio ?? 0 });
+    const [lp, p] = campoDinero('Precio (0 = no mostrar)', { value: s?.precio ?? 0 });
     const activo = h('input', { type: 'checkbox', checked: s?.activo ?? true });
     const formulario = h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
-      const datos = { nombre: n.value.trim(), minutos_base: Number(m.value), precio: Number(p.value), activo: activo.checked };
+      const datos = { nombre: n.value.trim(), minutos_base: Number(m.value), precio: dinero(p), activo: activo.checked };
       await guardar(s ? sb.from('servicios').update(datos).eq('id', s.id) : sb.from('servicios').insert(datos));
     }) }, ln, lm, lp, h('label', { className: 'fila', style: 'flex-direction:row' }, activo, 'Disponible'),
       h('button', { className: 'principal' }, s ? 'Guardar' : 'Agregar servicio'));
@@ -647,10 +656,10 @@ async function ajustes() {
   const filaExtra = x => {
     const [ln, n] = campo('Nombre', { value: x?.nombre ?? '', required: true, maxLength: 60, placeholder: 'Retiro, diseño…' });
     const [lm, m] = campo('Minutos que suma', { type: 'number', min: 0, max: 240, step: 5, value: x?.minutos ?? 15, required: true });
-    const [lp, p] = campo('Precio', { type: 'number', inputMode: 'numeric', min: 0, max: 10000000, step: 500, value: x?.precio ?? 0 });
+    const [lp, p] = campoDinero('Precio', { value: x?.precio ?? 0 });
     const activo = h('input', { type: 'checkbox', checked: x?.activo ?? true });
     return h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
-      const datos = { nombre: n.value.trim(), minutos: Number(m.value), precio: Number(p.value), activo: activo.checked };
+      const datos = { nombre: n.value.trim(), minutos: Number(m.value), precio: dinero(p), activo: activo.checked };
       await guardar(x ? sb.from('extras').update(datos).eq('id', x.id) : sb.from('extras').insert(datos));
     }) }, ln, lm, lp, h('label', { className: 'fila', style: 'flex-direction:row' }, activo, 'Disponible'),
       h('button', {}, x ? 'Guardar' : 'Agregar extra'));
@@ -685,16 +694,13 @@ async function ajustes() {
     h('h2', {}, 'Horas bloqueadas'),
     bloqueos.map(b => h('div', { className: 'tarjeta fila-tarjeta' },
       h('span', { className: 'crece' }, `${fechaLarga(fechaDe(b.inicia))}, ${hora(b.inicia)} a ${hora(b.termina)} ${b.motivo}`),
-      h('button', { onclick: () => guardar(sb.from('bloqueos').delete().eq('id', b.id)) }, 'Quitar'))),
+      h('button', { onclick: () => confirm('¿Quitar este bloqueo?') && guardar(sb.from('bloqueos').delete().eq('id', b.id)) }, 'Quitar'))),
     formBloqueo,
     h('h2', {}, 'Días cerrados'),
     cerrados.map(x => h('div', { className: 'tarjeta fila-tarjeta' },
       h('span', { className: 'crece' }, `${fechaLarga(x.fecha)} ${x.motivo}`),
-      h('button', { onclick: () => guardar(sb.from('dias_cerrados').delete().eq('fecha', x.fecha)) }, 'Quitar'))),
-    h('form', { className: 'tarjeta', onsubmit: ev => {
-      ev.preventDefault();
-      guardar(sb.from('dias_cerrados').upsert({ fecha: f.value, motivo: motivo.value.trim() }));
-    } }, lf, lm, h('button', {}, 'Cerrar ese día')),
+      h('button', { onclick: () => confirm('¿Volver a abrir ese día?') && guardar(sb.from('dias_cerrados').delete().eq('fecha', x.fecha)) }, 'Quitar'))),
+    h('form', { className: 'tarjeta', onsubmit: unaVez(() => guardar(sb.from('dias_cerrados').upsert({ fecha: f.value, motivo: motivo.value.trim() }))) }, lf, lm, h('button', {}, 'Cerrar ese día')),
     h('p', { className: 'suave' }, 'Cerrar un día no cancela las citas ya agendadas.'));
 }
 

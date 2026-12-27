@@ -888,7 +888,7 @@ label.dia-horario { flex-direction: row; align-items: center; gap: 10px; min-hei
 .calendario button small { position: absolute; top: 2px; right: 4px; font-size: 10px; opacity: 0.8; }
 .rejilla { background: #fff; border: 1px solid var(--borde); border-radius: 16px; margin: 0 -8px; padding: 0 4px 8px 0; }
 .rejilla-titulos, .rejilla-cuerpo { display: grid; }
-.rejilla-titulos { position: sticky; top: 69px; z-index: 5; background: #fff; border-bottom: 1px solid var(--borde); border-radius: 16px 16px 0 0; text-align: center; font-size: 11px; font-weight: 700; color: var(--suave); text-transform: uppercase; padding: 4px 0; }
+.rejilla-titulos { position: sticky; top: calc(69px + env(safe-area-inset-top)); z-index: 5; background: #fff; border-bottom: 1px solid var(--borde); border-radius: 16px 16px 0 0; text-align: center; font-size: 11px; font-weight: 700; color: var(--suave); text-transform: uppercase; padding: 4px 0; }
 .rejilla-titulos b { display: block; font-size: 15px; color: var(--cacao); }
 .rejilla-titulos .hoy b { color: var(--rosa-spa); }
 .rejilla-cuerpo { padding-top: 8px; }
@@ -928,3 +928,7 @@ details.servicio > summary .crece { min-width: 0; }
 details.servicio > .tarjeta { border: none; box-shadow: none; padding: 8px 0 12px; }
 
 button.discreto { border: none; background: transparent; color: var(--rosa-spa-oscuro); text-decoration: underline; box-shadow: none; }
+
+/* Los avisos siempre por encima del de nueva versión */
+#aviso { z-index: 50; }
+body:has(#nueva-version) #aviso { bottom: calc(146px + env(safe-area-inset-bottom)); }

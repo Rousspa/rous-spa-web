@@ -10,7 +10,7 @@ export function vigilarVersion() {
       const r = await fetch('version.json', { cache: 'no-store' });
       if (!r.ok) return;
       const { version } = await r.json();
-      if (!version || version === VERSION) return;
+      if (visto || !version || version === VERSION) return;
       visto = true;
       mostrar();
     } catch { /* sin internet: se revisa después */ }
