@@ -664,7 +664,7 @@ async function ajustes() {
     const [lm, m] = campo('Minutos', { type: 'number', min: 5, max: 480, step: 5, value: s?.minutos_base ?? 60, required: true });
     const [lp, p] = campoDinero('Precio (0 = no mostrar)', { value: s?.precio ?? 0 });
     const [lz, z] = campo('Sale en el menú de', { tag: 'select' });
-    z.append(...[['manos', '🖐 Manos'], ['pies', '🦶 Pies'], ['ambos', 'Manos y pies']].map(([v, t]) => h('option', { value: v }, t)));
+    z.append(...[['manos', '🖐 Manos'], ['pies', '🦶 Pies']].map(([v, t]) => h('option', { value: v }, t)));
     z.value = s?.zona ?? 'manos';
     const activo = h('input', { type: 'checkbox', checked: s?.activo ?? true });
     const formulario = h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {

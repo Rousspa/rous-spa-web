@@ -128,7 +128,6 @@ export function selectorDeHora({ servicioId, extras = [], clientaId = null, igno
 }
 
 // Escoger servicios por Manos y Pies: cada botón abre su menú y se puede uno de cada uno.
-// Si el mismo servicio se marca en los dos, se cobra una sola vez.
 export function menuManosPies({ servicios, elegidos = [], detalle, alCambiar }) {
   const ZONAS = [['manos', '🖐', 'Manos'], ['pies', '🦶', 'Pies']];
   const sel = {};
