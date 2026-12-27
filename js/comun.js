@@ -51,7 +51,7 @@ export const hora = iso => new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, ho
 export const fechaLarga = f => new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(f + 'T12:00:00Z'));
 export const duracion = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 // Colombia no cambia de hora: siempre UTC-5.
-export const instante = (fecha, hhmm) => new Date(`${fecha}T${hhmm}:00-05:00`).toISOString();
+export const instante = (fecha, hhmm) => new Date(`${fecha}T${hhmm.slice(0, 5)}:00-05:00`).toISOString();
 
 export const chip = (texto, activo, alPulsar) =>
   h('button', { type: 'button', className: 'chip', 'aria-pressed': String(activo), onclick: alPulsar }, texto);
@@ -88,7 +88,7 @@ export function calendario({ elegido, marcados = new Set(), desde, hasta, cerrad
 
 // Servicio + calendario + horas libres. Sirve para reservar y para reprogramar.
 export function selectorDeHora({ servicioId, clientaId = null, ignorar = null, hasta, inicial = hoy(), cerrado, alElegir, alCambiarDia }) {
-  const horas = h('div', { className: 'fila' });
+  const horas = h('div', { className: 'grid-horas' });
   let turno = 0;
   const cargar = async fecha => {
     const mio = ++turno;
@@ -113,7 +113,7 @@ export function selectorDeHora({ servicioId, clientaId = null, ignorar = null, h
   };
   let primero = inicial < hoy() ? hoy() : inicial;
   // Empieza en el primer día con atención.
-  for (let i = 0; cerrado?.(primero) && i < 366; i++) primero = fechaDe(Date.parse(primero + 'T12:00:00Z') + 864e5);
+  for (let i = 0; cerrado?.(primero) && (!hasta || primero < hasta) && i < 366; i++) primero = fechaDe(Date.parse(primero + 'T12:00:00Z') + 864e5);
   const cal = calendario({ elegido: primero, desde: hoy(), hasta, cerrado, alElegir: cargar });
   cargar(primero);
   return h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, cal, horas);
@@ -139,36 +139,51 @@ export function selectorPais(valor = 'CO') {
 }
 // Guarda el número con indicativo para que WhatsApp funcione desde cualquier país.
 export function telefonoCompleto(pais, numero) {
-  const n = numero.trim();
-  if (!n || n.startsWith('+') || !INDICATIVOS[pais]) return n;
-  return `+${INDICATIVOS[pais]} ${n.replace(/^0+/, '')}`;
+  const n = numero.trim().replace(/^00/, '+');
+  if (!n || n.startsWith('+')) return n;
+  const cifras = n.replace(/\D/g, ''), d = INDICATIVOS[pais];
+  // En "otro país", o si ya escribió el indicativo sin "+", no se le antepone nada.
+  if (!d || (cifras.startsWith(d) && cifras.length >= d.length + 10)) return `+${cifras}`;
+  return `+${d} ${n.replace(/^0+/, '')}`;
 }
 
+const ERRORES_ACCESO = {
+  'Invalid login credentials': 'Correo o contraseña incorrectos.',
+  'User already registered': 'Ese correo ya tiene cuenta. Entra con tu contraseña.',
+  'email rate limit exceeded': 'Demasiados intentos. Espera unos minutos.',
+};
 export function formularioDeAcceso({ permitirRegistro }) {
   let registro = false;
   const dibujar = () => {
     const [lNombre, nombre] = campo('Nombre completo', { required: true, maxLength: 120, autocomplete: 'name' });
     const [lPais, pais] = selectorPais();
-    const [lTel, tel] = campo('WhatsApp', { type: 'tel', required: true, maxLength: 30, autocomplete: 'tel' });
+    const [lTel, tel] = campo('WhatsApp', { type: 'tel', required: true, maxLength: 24, autocomplete: 'tel' });
     const [lCorreo, correo] = campo('Correo', { type: 'email', required: true, autocomplete: 'email' });
     const [lClave, clave] = campo('Contraseña (mínimo 8)', { type: 'password', required: true, minLength: 8, autocomplete: registro ? 'new-password' : 'current-password' });
     const enviar = h('button', { className: 'principal' }, registro ? 'Crear mi cuenta' : 'Entrar');
     pintar(
-      h('h1', {}, registro ? 'Crear cuenta' : 'Entrar'),
+      h('div', { className: 'acceso-hero' },
+        h('img', { src: 'img/logo.jpeg', alt: 'Logo de Rous Spa' }),
+        h('h1', {}, 'Rous Spa'),
+        h('span', { className: 'subtitulo' }, permitirRegistro ? 'By Alejandra Arbelaez · Nails Spa' : 'Panel de administración')),
+      permitirRegistro && h('div', { className: 'segmento', role: 'tablist' },
+        h('button', { type: 'button', 'aria-pressed': String(!registro), onclick: () => { if (registro) { registro = false; dibujar(); } } }, 'Ya tengo cuenta'),
+        h('button', { type: 'button', 'aria-pressed': String(registro), onclick: () => { if (!registro) { registro = true; dibujar(); } } }, 'Soy nueva')),
       h('form', {
         className: 'tarjeta',
         onsubmit: async ev => {
           ev.preventDefault();
           enviar.disabled = true;
-          const { data, error } = registro
-            ? await sb.auth.signUp({ email: correo.value, password: clave.value, options: { data: { nombre: nombre.value.trim(), telefono: telefonoCompleto(pais.value, tel.value), pais: pais.value } } })
-            : await sb.auth.signInWithPassword({ email: correo.value, password: clave.value });
-          enviar.disabled = false;
-          if (error) return aviso(error.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos.' : error.message);
-          if (registro && !data.session) aviso('Revisa tu correo para confirmar la cuenta.');
+          try {
+            const { data, error } = registro
+              ? await sb.auth.signUp({ email: correo.value.trim(), password: clave.value, options: { data: { nombre: nombre.value.trim(), telefono: telefonoCompleto(pais.value, tel.value), pais: pais.value } } })
+              : await sb.auth.signInWithPassword({ email: correo.value.trim(), password: clave.value });
+            if (error) return aviso(ERRORES_ACCESO[error.message] ?? error.message);
+            if (registro && !data.session) aviso('Revisa tu correo para confirmar la cuenta.');
+          } catch { aviso('No hay conexión. Intenta de nuevo.'); }
+          finally { enviar.disabled = false; }
         },
-      }, registro && [lPais, lNombre, lTel], lCorreo, lClave, enviar),
-      permitirRegistro && h('button', { onclick: () => { registro = !registro; dibujar(); } }, registro ? 'Ya tengo cuenta' : 'Soy nueva, quiero registrarme'));
+      }, registro && [lPais, lNombre, lTel], lCorreo, lClave, enviar));
   };
   dibujar();
 }
@@ -183,6 +198,7 @@ export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
     if (id === actual) return;
     actual = id;
     salir.hidden = !id;
+    document.body.classList.toggle('en-acceso', !id);
     // setTimeout: supabase-js no permite consultar dentro de este aviso.
     setTimeout(async () => {
       if (!id) { alSalir?.(); return formularioDeAcceso({ permitirRegistro }); }

@@ -19,6 +19,7 @@ async function inicio() {
   await agenda();
 }
 const marcar = t => { for (const b of barra.children) b.setAttribute('aria-pressed', String(b.dataset.t === t)); };
+const enPestana = t => barra.querySelector(`[data-t="${t}"]`).getAttribute('aria-pressed') === 'true';
 const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con-pestanas'); };
 
 async function agenda() {
@@ -26,6 +27,7 @@ async function agenda() {
   // 2 meses atrás y todo lo que viene.
   const citas = await pedir(sb.from('citas').select('*, clientas(nombre, telefono), servicios(nombre)')
     .gte('inicia', new Date(Date.now() - 62 * 864e5).toISOString()).order('inicia'));
+  if (!enPestana('Agenda')) return;
   const porConfirmar = citas.filter(c => c.estado === 'pendiente' && new Date(c.inicia) > new Date());
   const lista = h('div', { className: 'lista' });
   const dibujar = () => {
@@ -35,42 +37,48 @@ async function agenda() {
   };
   dibujar();
   pintar(
-    h('h1', {}, 'Agenda'),
-    h('button', { className: 'principal', onclick: nuevaCita }, 'Nueva cita'),
-    porConfirmar.length && h('details', {}, h('summary', {}, `Por confirmar (${porConfirmar.length})`),
+    h('div', { className: 'cabecera-seccion' },
+      h('h1', {}, 'Agenda'),
+      h('button', { className: 'principal', onclick: nuevaCita }, '+ Nueva cita')),
+    porConfirmar.length && h('details', { className: 'alerta-pendientes' },
+      h('summary', {}, `Por confirmar (${porConfirmar.length})`),
       h('div', { className: 'lista' }, porConfirmar.map(c => tarjetaCita(c, true)))),
     calendario({ elegido: dia, marcados: new Set(citas.filter(c => c.estado !== 'cancelada').map(c => fechaDe(c.inicia))),
       alElegir: f => { dia = f; dibujar(); } }),
     lista);
 }
 
+const ESTADOS_ADMIN = { pendiente: ['Pendiente', 'pendiente'], confirmada: ['Confirmada', 'ok'], cancelada: ['Cancelada', 'cancelada'], atendida: ['Atendida', 'atendida'] };
+
 function tarjetaCita(c, conFecha = false) {
-  const estado = async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); };
+  const estado = unaVez(async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); });
   const activa = c.estado === 'pendiente' || c.estado === 'confirmada';
   const wa = enlaceWhatsApp(c.clientas.telefono);
-  return h('div', { className: 'tarjeta' },
-    h('strong', {}, `${conFecha ? fechaLarga(fechaDe(c.inicia)) + ', ' : ''}${hora(c.inicia)} a ${hora(c.termina)}`),
-    h('span', {}, `${c.clientas.nombre} · ${c.servicios.nombre}`),
-    h('span', { className: 'suave' }, c.estado),
-    wa && h('a', { href: wa, target: '_blank', rel: 'noopener' }, 'Escribir por WhatsApp'),
+  const [etiqueta, clase] = ESTADOS_ADMIN[c.estado] || [c.estado, ''];
+  return h('div', { className: `tarjeta tarjeta-cita estado-${c.estado}` },
+    h('div', { className: 'cita-cabecera' },
+      h('strong', { className: 'cita-hora' }, `${conFecha ? fechaLarga(fechaDe(c.inicia)) + ', ' : ''}${hora(c.inicia)} a ${hora(c.termina)}`),
+      h('span', { className: `insignia ${clase}` }, etiqueta)),
+    h('span', { className: 'cita-detalle' }, `${c.clientas.nombre} · ${c.servicios.nombre}`),
+    wa && h('a', { className: 'link-wa', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp'),
     activa && h('div', { className: 'fila' },
       c.estado === 'pendiente' && h('button', { className: 'principal crece', onclick: () => estado('confirmada') }, 'Confirmar'),
       c.estado === 'confirmada' && h('button', { className: 'crece', onclick: () => estado('atendida') }, 'Atendida'),
       h('button', { className: 'crece', onclick: () => mover(c) }, 'Reprogramar'),
-      h('button', { className: 'crece', onclick: async () => {
+      h('button', { className: 'crece peligro-suave', onclick: unaVez(async () => {
         if (!confirm(`¿Cancelar la cita de ${c.clientas.nombre}?`)) return;
         await pedir(sb.rpc('cancelar_cita', { p_cita: c.id })); await agenda();
-      } }, 'Cancelar')));
+      }) }, 'Cancelar')));
 }
 
 // Hora sugerida (según horarios) u hora manual, para excepciones.
-function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar }) {
+function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar, inicial = dia }) {
   let elegida = null;
   const [lf, f] = campo('Fecha', { type: 'date', value: dia });
   const [lh, t] = campo('Hora', { type: 'time', step: 300 });
   const otra = h('details', {}, h('summary', {}, 'Usar otra hora (fuera del horario)'), h('div', { className: 'tarjeta' }, lf, lh));
   return h('div', { className: 'lista' },
-    selectorDeHora({ servicioId, clientaId, ignorar, inicial: dia,
+    selectorDeHora({ servicioId, clientaId, ignorar, inicial,
       alCambiarDia: d => (f.value = d),
       alElegir: iso => { elegida = iso; if (iso) { t.value = ''; otra.open = false; } } }),
     otra,
@@ -86,7 +94,7 @@ function formularioHora({ servicioId, clientaId, ignorar, textoBoton, guardar })
 
 function mover(c) {
   pintar(h('h1', {}, 'Reprogramar'), h('p', {}, `${c.clientas.nombre} · ${c.servicios.nombre}`),
-    formularioHora({ servicioId: c.servicio_id, clientaId: c.clienta_id, ignorar: c.id, textoBoton: 'Guardar cambio',
+    formularioHora({ servicioId: c.servicio_id, clientaId: c.clienta_id, ignorar: c.id, textoBoton: 'Guardar cambio', inicial: fechaDe(c.inicia),
       guardar: iso => pedir(sb.rpc('reprogramar_cita', { p_cita: c.id, p_inicia: iso })) }),
     h('button', { onclick: agenda }, 'Volver'));
 }
@@ -120,28 +128,40 @@ const FILTROS = {
 let filtro = 'Todas';
 const estadoDe = c => !c.activa ? 'Inactiva' : c.perfilada ? c.tipo : 'Sin perfilar (no puede reservar todavía)';
 
+const iniciales = n => n.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase() || '?';
+const insigniaClienta = c => !c.activa ? ['Inactiva', 'cancelada'] : c.perfilada ? [c.tipo, 'ok'] : ['Sin perfilar', 'pendiente'];
+
 async function clientas() {
   marcar('Clientas');
   const todas = await pedir(sb.from('clientas').select('*').order('perfilada').order('nombre'));
+  if (!enPestana('Clientas')) return;
   const [lb, buscar] = campo('Buscar', { type: 'search', placeholder: 'Nombre, correo o teléfono' });
-  const chips = h('div', { className: 'fila' });
+  const chips = h('div', { className: 'chips-scroll' });
   const lista = h('div', { className: 'lista' });
   const dibujar = () => {
     const q = buscar.value.trim().toLowerCase();
     chips.replaceChildren(...Object.entries(FILTROS).map(([t, f]) =>
       chip(`${t} (${todas.filter(f).length})`, t === filtro, () => { filtro = t; dibujar(); })));
-    const vistas = todas.filter(FILTROS[filtro]).filter(c => `${c.nombre} ${c.correo} ${c.telefono}`.toLowerCase().includes(q));
-    lista.replaceChildren(...(vistas.length ? vistas.map(c =>
-      h('button', { className: 'tarjeta', onclick: () => ficha(c, todas) },
-        h('strong', {}, c.nombre),
-        h('span', { className: 'suave' }, [c.correo, c.telefono, nombrePais(c.pais)].filter(Boolean).join(' · ')),
-        h('span', { className: 'suave' }, `${estadoDe(c)}${c.user_id ? '' : ' · sin cuenta en la app'}`)))
-      : [h('p', { className: 'suave' }, 'No hay clientas aquí.')]));
+    const vistas = todas.filter(FILTROS[filtro]).filter(c => `${c.nombre} ${c.correo} ${c.telefono} ${nombrePais(c.pais)}`.toLowerCase().includes(q));
+    lista.replaceChildren(...(vistas.length ? vistas.map(c => {
+      const [etiqueta, clase] = insigniaClienta(c);
+      return h('button', { className: 'tarjeta tarjeta-clienta', onclick: () => ficha(c, todas) },
+        h('span', { className: 'avatar', 'aria-hidden': 'true' }, iniciales(c.nombre)),
+        h('div', { className: 'clienta-cuerpo' },
+          h('div', { className: 'clienta-top' },
+            h('strong', {}, c.nombre),
+            h('span', { className: `insignia ${clase}` }, etiqueta)),
+          h('span', { className: 'suave' }, [c.telefono || c.correo, nombrePais(c.pais), !c.user_id && 'sin cuenta'].filter(Boolean).join(' · '))),
+        h('span', { className: 'chevron', 'aria-hidden': 'true' }, '›'));
+    }) : [h('div', { className: 'tarjeta estado-vacio' }, h('p', { className: 'suave' }, 'No hay clientas aquí.'))]));
   };
   buscar.addEventListener('input', dibujar);
   dibujar();
-  pintar(h('h1', {}, 'Clientas'),
-    h('button', { className: 'principal', onclick: () => ficha(null, todas) }, 'Agregar clienta'), lb, chips, lista);
+  pintar(
+    h('div', { className: 'cabecera-seccion' },
+      h('h1', {}, 'Clientas'),
+      h('button', { className: 'principal', onclick: () => ficha(null, todas) }, '+ Nueva')),
+    lb, chips, lista);
 }
 
 // Inactivar conserva el historial; eliminar lo borra todo, incluida su cuenta.
@@ -167,9 +187,11 @@ function accionesClienta(c, citas) {
     aviso('Clienta eliminada.');
     await clientas();
   });
-  return h('div', { className: 'fila' },
-    h('button', { type: 'button', className: 'crece', onclick: alternar }, c.activa ? 'Inactivar' : 'Activar'),
-    h('button', { type: 'button', className: 'crece', onclick: eliminar }, 'Eliminar'));
+  return h('section', { className: 'zona-peligro' },
+    h('span', { className: 'suave' }, 'Inactivar conserva el historial. Eliminar borra citas, notas y cuenta para siempre.'),
+    h('div', { className: 'fila' },
+      h('button', { type: 'button', className: 'crece', onclick: alternar }, c.activa ? 'Inactivar' : 'Activar'),
+      h('button', { type: 'button', className: 'crece peligro', onclick: eliminar }, 'Eliminar')));
 }
 
 async function ficha(c, todas) {
@@ -182,7 +204,7 @@ async function ficha(c, todas) {
   const propios = new Map(tiempos.map(t => [t.servicio_id, t.minutos]));
   const [ln, nombre] = campo('Nombre completo', { value: c?.nombre ?? '', required: true, maxLength: 120 });
   const [lpa, pais] = selectorPais(c?.pais);
-  const [lt, tel] = campo('WhatsApp', { type: 'tel', value: c?.telefono ?? '', maxLength: 30 });
+  const [lt, tel] = campo('WhatsApp', { type: 'tel', value: c?.telefono ?? '', maxLength: 24 });
   const [lc, correo] = campo('Correo', { type: 'email', value: c?.correo ?? '', maxLength: 200 });
   const [lo, notas] = campo('Notas (solo tú las ves en el panel)', { tag: 'textarea', value: nota?.texto ?? '' });
   const [lti, tipo] = campo('Tipo de clienta (ella puede verlo)', { value: c?.tipo ?? 'Estándar', maxLength: 40 });
@@ -194,7 +216,7 @@ async function ficha(c, todas) {
   });
 
   let vincular = null;
-  const sinCuenta = todas.filter(x => !x.user_id);
+  const sinCuenta = todas.filter(x => !x.user_id && x.activa);
   if (c?.user_id && !c.perfilada && sinCuenta.length) {
     const [lv, v] = campo('¿Ya la tenías registrada? Únela con su ficha', { tag: 'select' });
     v.append(h('option', { value: '' }, 'No, es nueva'), ...sinCuenta.map(x => h('option', { value: x.id }, `${x.nombre} ${x.telefono}`)));
@@ -229,7 +251,7 @@ async function ficha(c, todas) {
       h('label', { className: 'fila', style: 'flex-direction:row' }, habilitada, 'Puede reservar en línea'),
       h('h2', {}, 'Duración de sus citas'),
       h('p', { className: 'suave' }, 'En minutos. Vacío usa el tiempo normal.'),
-      duraciones.map(d => d.l),
+      h('div', { className: 'grid-campos' }, duraciones.map(d => d.l)),
       lo,
       h('button', { className: 'principal' }, 'Guardar perfil')),
     citas.length > 0 && h('details', {}, h('summary', {}, `Historial de citas (${citas.length})`),
@@ -249,6 +271,7 @@ async function ajustes() {
     pedir(sb.from('horarios').select('*').order('dia_semana').order('abre')),
     pedir(sb.from('dias_cerrados').select('*').gte('fecha', hoy()).order('fecha')),
   ]);
+  if (!enPestana('Ajustes')) return;
   const guardar = async consulta => { await pedir(consulta); aviso('Guardado.'); await ajustes(); };
 
   const numero = (texto, valor, min, max) => campo(texto, { type: 'number', inputMode: 'numeric', value: valor, min, max, required: true });
