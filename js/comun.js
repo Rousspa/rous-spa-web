@@ -26,7 +26,36 @@ export function h(tag, props = {}, ...hijos) {
   e.append(...hijos.flat().filter(x => x !== null && x !== undefined && x !== false));
   return e;
 }
-export const pintar = (...hijos) => { app.replaceChildren(...hijos.flat().filter(Boolean)); window.scrollTo(0, 0); };
+// Cada pantalla nueva olvida cómo se refrescaba la anterior.
+let pantalla = 0, refrescar = null, pendiente = false, espera;
+export const pintar = (...hijos) => { pantalla++; refrescar = null; app.replaceChildren(...hijos.flat().filter(Boolean)); window.scrollTo(0, 0); };
+
+// Las pantallas de consulta se anotan aquí para actualizarse solas. `fn` recibe `sigue()`,
+// que deja de ser cierto si la persona ya cambió de pantalla o está escribiendo.
+export const enVivo = fn => { refrescar = fn; };
+const ocupado = () => (app.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))
+  || !!app.querySelector('details[open]:not(.alerta-pendientes), .arrastrando')
+  || [...app.querySelectorAll('input[type=search]')].some(e => e.value);
+function actualizar(ms = 700) {
+  pendiente = true;
+  clearTimeout(espera);
+  espera = setTimeout(async () => {
+    if (!refrescar) { pendiente = false; return; }
+    if (document.hidden || !navigator.onLine) return; // al volver se hace
+    if (ocupado()) return actualizar(3000);
+    pendiente = false;
+    const esta = pantalla, y = scrollY;
+    try { await refrescar(() => esta === pantalla && !ocupado()); } catch { return; }
+    if (esta !== pantalla) scrollTo(0, y);
+  }, ms);
+}
+let canal;
+function escuchar(hayCuenta) {
+  if (canal) sb.removeChannel(canal);
+  canal = hayCuenta && sb.channel?.('cambios').on('postgres_changes', { event: '*', schema: 'public' }, () => actualizar()).subscribe();
+}
+addEventListener('online', () => actualizar());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizar(pendiente ? 100 : 400); });
 
 let reloj;
 export function aviso(texto) {
@@ -311,6 +340,7 @@ export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
     const id = sesion?.user.id ?? null;
     if (id === actual) return;
     actual = id;
+    escuchar(!!id);
     salir.hidden = !id;
     document.body.classList.toggle('en-acceso', !id);
     // setTimeout: supabase-js no permite consultar dentro de este aviso.

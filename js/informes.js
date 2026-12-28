@@ -1,5 +1,5 @@
 // Informes: servicios prestados, dinero, cancelaciones y clientas, por periodo.
-import { sb, h, pintar, pedir, campo, fechaDe, fechaLarga, hora, hoy, instante, pesos } from './comun.js';
+import { sb, h, pintar, pedir, campo, fechaDe, fechaLarga, hora, hoy, instante, pesos, enVivo } from './comun.js';
 import { sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 const ESTADOS = { pendiente: 'Pendiente', confirmada: 'Confirmada', atendida: 'Atendida', cancelada: 'Cancelada', no_asistio: 'No asistió' };
@@ -117,11 +117,11 @@ function cambio(ahora, antes) {
 const dato = (etiqueta, valor, extra) => h('div', { className: 'tarjeta dato' }, h('span', { className: 'suave' }, etiqueta), h('strong', {}, valor), extra);
 const barra = (parte, mayor) => { const b = h('div', { className: 'barra' }, h('i')); b.firstChild.style.width = `${mayor ? Math.round(parte / mayor * 100) : 0}%`; return b; };
 
-export async function informes(metodos, sigueAbierta) {
+export async function informes(metodos, sigueAbierta, sigue = () => true) {
   const pedido = ++turno;
   const rango = limites(periodo, ancla);
   const [citas, previas] = await Promise.all([traerCitas(...rango), traerCitas(...anterior())]);
-  if (!sigueAbierta() || pedido !== turno) return; // llegó tarde
+  if (!sigueAbierta() || pedido !== turno || !sigue()) return; // llegó tarde
   const r = resumir(citas), antes = resumir(previas);
   const otra = () => informes(metodos, sigueAbierta);
   const ir = n => {
@@ -190,4 +190,5 @@ export async function informes(metodos, sigueAbierta) {
     h('div', { className: 'fila no-imprimir' },
       h('button', { type: 'button', className: 'principal crece', disabled: !citas.length, onclick: () => descargarCsv(citas, `rous-spa-${rango[0]}-a-${sumarDias(rango[1], -1)}`) }, 'Descargar para Excel'),
       h('button', { type: 'button', className: 'crece', onclick: () => window.print() }, 'Imprimir o PDF')));
+  enVivo(s => informes(metodos, sigueAbierta, s));
 }

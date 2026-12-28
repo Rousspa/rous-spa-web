@@ -1,4 +1,4 @@
-import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, menuManosPies, desglose, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
+import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, menuManosPies, desglose, unaVez, descargarEvento, pesos, pantallaNuevaClave, enVivo } from './comun.js';
 import { tarjetaAvisos } from './push.js';
 
 let cuenta, clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
@@ -6,7 +6,7 @@ const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirma
 const minutosDe = s => tiempos.get(s.id) ?? s.minutos_base;
 const precioDe = s => precios.get(s.id) ?? s.precio;
 
-async function inicio(user) {
+async function inicio(user, sigue = () => true) {
   cuenta = user;
   clienta = await pedir(sb.from('clientas').select('*').eq('user_id', user.id).maybeSingle());
   if (!clienta) return pintar(h('p', {}, 'No encontramos tu ficha. Escríbele a Alejandra.'), h('button', { onclick: () => sb.auth.signOut() }, 'Salir'));
@@ -28,7 +28,7 @@ async function inicio(user) {
   tiempos = new Map(filas.map(t => [t.servicio_id, t.minutos]));
   const limite = new Date(Date.now() + ajustes.dias_anticipacion * 864e5);
   hasta = fechaDe(limite);
-  await portada();
+  await portada(sigue);
 }
 
 const detalle = c => [c.servicios.nombre, ...(c.cita_extras ?? []).map(x => x.nombre)].join(' + ');
@@ -44,10 +44,15 @@ const claseEstado = { confirmada: 'ok', pendiente: 'pendiente', cancelada: 'canc
 const citasProximas = () => pedir(sb.from('citas').select('*, servicios(nombre), cita_extras(nombre)').eq('clienta_id', clienta.id)
   .gte('termina', new Date().toISOString()).in('estado', ['pendiente', 'confirmada']).order('inicia'));
 
-async function portada() {
+// Vuelve a pedir todo (tiempos, precios, citas) cuando algo cambia.
+const alDia = () => enVivo(sigue => inicio(cuenta, sigue));
+
+async function portada(sigue) {
+  if (typeof sigue !== 'function') sigue = () => true; // los botones pasan el evento
   if (!clienta.activa) {
     const citas = await citasProximas();
-    return pintar(
+    if (!sigue()) return;
+    pintar(
       h('div', { className: 'tarjeta estado-vacio' },
         h('span', { className: 'marca-flor', 'aria-hidden': 'true' }, '✿'),
         h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
@@ -56,9 +61,11 @@ async function portada() {
         h('strong', {}, detalle(c)), h('span', {}, fecha(c)),
         puedeCambiar(c) && h('button', { className: 'peligro-suave', onclick: () => cancelar(c) }, 'Cancelar'))),
       botonWhatsApp(), enlaceAdmin());
+    return alDia();
   }
   if (!clienta.perfilada) {
-    return pintar(
+    if (!sigue()) return;
+    pintar(
       h('div', { className: 'tarjeta estado-vacio' },
         h('span', { className: 'marca-flor', 'aria-hidden': 'true' }, '✿'),
         h('h1', {}, '¡Gracias por registrarte!'),
@@ -66,12 +73,14 @@ async function portada() {
         h('button', { className: 'principal', onclick: () => location.reload() }, 'Revisar de nuevo')),
       tarjetaAvisos('Activa las notificaciones y te avisamos cuando ya puedas reservar.'),
       botonWhatsApp(), misDatos(), enlaceAdmin());
+    return alDia();
   }
   const citas = await citasProximas();
   // Último servicio hecho, para ofrecer el retoque.
   const [ultima] = await pedir(sb.from('citas').select('inicia, servicio_id, cita_extras(nombre)').eq('clienta_id', clienta.id)
     .lt('termina', new Date().toISOString()).in('estado', ['confirmada', 'atendida']).order('inicia', { ascending: false }).limit(1));
   const retoque = ultima && !citas.length && servicios.find(s => s.id === ultima.servicio_id);
+  if (!sigue()) return;
   pintar(
     tarjetaAvisos('Recibe un aviso cuando confirmen o cambien tu cita, y un recordatorio el día antes.'),
     h('section', { className: 'hero-bienvenida' },
@@ -97,6 +106,7 @@ async function portada() {
             h('button', { className: 'crece peligro-suave', onclick: () => cancelar(c) }, 'Cancelar'))
         : h('span', { className: 'suave' }, `Para cambios con menos de ${ajustes.horas_cancelacion} horas, escríbele a Alejandra.`))),
     botonWhatsApp(), misDatos(), enlaceAdmin());
+  alDia();
 }
 
 function misDatos() {

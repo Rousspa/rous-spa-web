@@ -1,4 +1,4 @@
-import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, desglose, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
+import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, desglose, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos, enVivo } from './comun.js';
 import { informes, traerCitas, descargarCsv } from './informes.js';
 import { tarjetaAvisos } from './push.js';
 import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
@@ -49,7 +49,8 @@ function botonEliminarCita(c, volver) {
   }) }, 'Eliminar esta cita');
 }
 
-async function agenda() {
+async function agenda(sigue) {
+  if (typeof sigue !== 'function') sigue = () => true; // los botones pasan el evento
   marcar('Agenda');
   // 2 meses atrás y todo lo que viene.
   const [citas, bloqueos, horarios, cerrados] = await Promise.all([
@@ -59,7 +60,7 @@ async function agenda() {
     pedir(sb.from('horarios').select('*')),
     pedir(sb.from('dias_cerrados').select('fecha')),
   ]);
-  if (!enPestana('Agenda')) return;
+  if (!enPestana('Agenda') || !sigue()) return;
   const porConfirmar = citas.filter(c => c.estado === 'pendiente' && new Date(c.inicia) > new Date());
   const manana = fechaDe(Date.now() + 864e5);
   const porRecordar = citas.filter(c => ['pendiente', 'confirmada'].includes(c.estado) && fechaDe(c.inicia) === manana && !c.recordatorio_enviado_en);
@@ -140,6 +141,7 @@ async function agenda() {
       h('summary', {}, `Recordar las de mañana (${porRecordar.length})`),
       h('div', { className: 'lista' }, porRecordar.map(c => tarjetaCita(c, true)))),
     selector, zona, detalle);
+  enVivo(agenda);
 }
 
 const CAMPOS_CITA = '*, clientas(nombre, telefono, notas_clienta(identificador)), servicios(nombre), cita_extras(nombre)';
@@ -386,10 +388,11 @@ const estadoDe = c => !c.activa ? 'Inactiva' : c.perfilada ? c.tipo : 'Sin perfi
 const iniciales = n => n.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase() || '?';
 const insigniaClienta = c => !c.activa ? ['Inactiva', 'cancelada'] : c.perfilada ? [c.tipo, 'ok'] : ['Sin perfilar', 'pendiente'];
 
-async function clientas() {
+async function clientas(sigue) {
+  if (typeof sigue !== 'function') sigue = () => true;
   marcar('Clientas');
   const todas = await pedir(sb.from('clientas').select('*, notas_clienta(identificador)').order('perfilada').order('nombre'));
-  if (!enPestana('Clientas')) return;
+  if (!enPestana('Clientas') || !sigue()) return;
   const [lb, buscar] = campo('Buscar', { type: 'search', placeholder: 'Nombre, identificador o teléfono' });
   const chips = h('div', { className: 'chips-scroll' });
   const lista = h('div', { className: 'lista' });
@@ -422,6 +425,7 @@ async function clientas() {
       h('h1', {}, 'Clientas'),
       h('button', { className: 'principal', onclick: () => ficha(null, todas) }, '+ Nueva')),
     lb, chips, lista);
+  enVivo(clientas);
 }
 
 // Agendar o escribirle sin abrir la ficha.
@@ -638,13 +642,14 @@ function editorHorario(horarios, guardar) {
 }
 
 let mes = hoy().slice(0, 7), turnoCaja = 0;
-async function caja() {
+async function caja(sigue) {
+  if (typeof sigue !== 'function') sigue = () => true;
   marcar('Caja');
   const otroMes = n => { const d = new Date(Date.parse(mes + '-15T12:00:00Z') + n * 30 * 864e5); return d.toISOString().slice(0, 7); };
   const pedido = ++turnoCaja;
   const citas = await pedir(sb.from('citas').select(CAMPOS_CITA).eq('estado', 'atendida')
     .gte('inicia', instante(mes + '-01', '00:00')).lt('inicia', instante(otroMes(1) + '-01', '00:00')).order('inicia', { ascending: false }));
-  if (!enPestana('Caja') || pedido !== turnoCaja) return; // llegó tarde: ya se está viendo otra cosa
+  if (!enPestana('Caja') || pedido !== turnoCaja || !sigue()) return; // llegó tarde: ya se está viendo otra cosa
   const suma = lista => lista.reduce((t, c) => t + (c.cobrado ?? 0), 0);
   const titulo = new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(mes + '-15T12:00:00Z'));
   const sinPago = citas.filter(c => c.cobrado == null);
@@ -665,6 +670,7 @@ async function caja() {
       h('strong', {}, nombreAdmin(c.clientas)),
       h('span', {}, `${fechaLarga(fechaDe(c.inicia))} · ${detalleServicio(c)}`),
       h('span', { className: 'suave' }, c.cobrado != null ? `${pesos(c.cobrado)} · ${METODOS[c.metodo_pago]}` : 'Sin pago registrado'))));
+  enVivo(caja);
 }
 
 async function ajustes() {
