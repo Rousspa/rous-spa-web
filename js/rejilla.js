@@ -52,6 +52,8 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
     const empezar = () => {
       arrastrando = huboArrastre = true;
       e.classList.add('arrastrando');
+      // Se escucha en toda la ventana: si el navegador suelta la captura, la cita no queda pegada.
+      for (const [tipo, f] of enVentana) addEventListener(tipo, f);
       try { e.setPointerCapture(toque.id); } catch { /* el dedo ya se levantó */ }
       navigator.vibrate?.(20);
     };
@@ -68,8 +70,11 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
       // Cerca del borde, la pantalla se desliza sola.
       if (ev.clientY < 130) scrollBy({ top: -12, behavior: 'instant' }); else if (ev.clientY > innerHeight - 110) scrollBy({ top: 12, behavior: 'instant' });
     };
+    const propio = f => ev => { if (toque && ev.pointerId === toque.id) f(ev); };
+    const enVentana = [['pointermove', propio(seguir)], ['pointerup', propio(() => soltar(false))], ['pointercancel', propio(() => soltar(true))]];
     const soltar = async cancelado => {
       clearTimeout(reloj);
+      for (const [tipo, f] of enVentana) removeEventListener(tipo, f);
       const fue = arrastrando, a = destino;
       toque = null; arrastrando = false; destino = null;
       if (!fue) return;
@@ -87,12 +92,9 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
       });
       e.addEventListener('pointermove', ev => {
         if (!toque || ev.pointerId !== toque.id) return;
-        const lejos = Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) > 8;
-        if (!arrastrando) {
-          if (!lejos) return;
-          if (toque.dedo) { clearTimeout(reloj); toque = null; return; } // estaba deslizando la pantalla
-          empezar();
-        }
+        if (arrastrando || Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) <= 8) return;
+        if (toque.dedo) { clearTimeout(reloj); toque = null; return; } // estaba deslizando la pantalla
+        empezar();
         seguir(ev);
       });
       e.addEventListener('pointerup', () => soltar(false));

@@ -45,8 +45,9 @@ function actualizar(ms = 700) {
     if (ocupado()) return actualizar(3000);
     pendiente = false;
     const esta = pantalla, y = scrollY;
-    try { await refrescar(() => esta === pantalla && !ocupado()); } catch { return; }
-    if (esta !== pantalla) scrollTo(0, y);
+    let pinto = false; // solo se devuelve el scroll si de verdad se redibujó esta misma pantalla
+    try { await refrescar(() => (pinto = esta === pantalla && !ocupado())); } catch { return; }
+    if (pinto) scrollTo(0, y);
   }, ms);
 }
 let canal;

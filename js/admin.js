@@ -15,6 +15,8 @@ const coincide = (c, q) => {
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 let dia = hoy();
 let barra;
+let navegacion = 0; // cambia con cada toque de pestaña, para descartar pantallas que llegan tarde
+let citaAbierta = null, recordarAbierto = false; // lo que se conserva al actualizarse sola la agenda
 let vista = 'dia';
 try { vista = localStorage.getItem('vista') || 'dia'; } catch { /* sin almacenamiento */ }
 
@@ -32,7 +34,7 @@ async function inicio() {
   }
   await agenda();
 }
-const marcar = t => { for (const b of barra.children) b.setAttribute('aria-pressed', String(b.dataset.t === t)); };
+const marcar = t => { navegacion++; for (const b of barra.children) b.setAttribute('aria-pressed', String(b.dataset.t === t)); };
 const enPestana = t => barra?.isConnected && barra.querySelector(`[data-t="${t}"]`).getAttribute('aria-pressed') === 'true';
 const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con-pestanas'); };
 
@@ -50,7 +52,7 @@ function botonEliminarCita(c, volver) {
 }
 
 async function agenda(sigue) {
-  if (typeof sigue !== 'function') sigue = () => true; // los botones pasan el evento
+  if (typeof sigue !== 'function') { sigue = () => true; citaAbierta = null; recordarAbierto = false; } // los botones pasan el evento
   marcar('Agenda');
   // 2 meses atrás y todo lo que viene.
   const [citas, bloqueos, horarios, cerrados] = await Promise.all([
@@ -71,10 +73,11 @@ async function agenda(sigue) {
   const dibujar = () => {
     selector.replaceChildren(...[['mes', 'Mes'], ['semana', 'Semana'], ['dia', 'Día']].map(([v, t]) =>
       h('button', { type: 'button', 'aria-pressed': String(v === vista), onclick: () => cambiarVista(v) }, t)));
-    detalle.replaceChildren();
+    const abierta = vista !== 'mes' && citas.find(c => c.id === citaAbierta);
+    detalle.replaceChildren(...(abierta ? [tarjetaCita(abierta, true)] : []));
     zona.replaceChildren(...(vista === 'mes' ? vistaMes() : vistaHoras()));
   };
-  const cambiarVista = v => { vista = v; try { localStorage.setItem('vista', v); } catch { /* da igual */ } dibujar(); };
+  const cambiarVista = v => { vista = v; citaAbierta = null; try { localStorage.setItem('vista', v); } catch { /* da igual */ } dibujar(); };
 
   const delDia = () => {
     const suyas = citas.filter(c => fechaDe(c.inicia) === dia);
@@ -97,7 +100,7 @@ async function agenda(sigue) {
     const primero = semana ? lunesDe(dia) : dia;
     const dias = semana ? [0, 1, 2, 3, 4, 5, 6].map(n => sumarDias(primero, n)) : [dia];
     const corta = f => new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(f + 'T12:00:00Z'));
-    const ir = n => { dia = sumarDias(dia, n); dibujar(); };
+    const ir = n => { dia = sumarDias(dia, n); citaAbierta = null; dibujar(); };
     return [
       h('div', { className: 'fila navegar' },
         h('button', { type: 'button', 'aria-label': 'Anterior', onclick: () => ir(semana ? -7 : -1) }, '‹'),
@@ -106,7 +109,7 @@ async function agenda(sigue) {
         h('button', { type: 'button', 'aria-label': 'Siguiente', onclick: () => ir(semana ? 7 : 1) }, '›')),
       h('p', { className: 'suave' }, 'Toca una cita para verla. Para moverla, déjale el dedo encima y arrástrala. Toca un espacio libre para agendar.'),
       rejilla({ dias, ...datos, nombreDe: c => nombreAdmin(c.clientas),
-        alTocarCita: c => { detalle.replaceChildren(tarjetaCita(c, true)); detalle.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+        alTocarCita: c => { citaAbierta = c.id; detalle.replaceChildren(tarjetaCita(c, true)); detalle.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
         alTocarHueco: (f, t) => {
           if (confirm(`¿Agendar una cita el ${fechaLarga(f)} a las ${hora(instante(f, t))}?`)) { dia = f; nuevaCita({ horaFija: t }); }
         },
@@ -137,7 +140,7 @@ async function agenda(sigue) {
     porConfirmar.length && h('details', { className: 'alerta-pendientes', open: true },
       h('summary', {}, `Por confirmar (${porConfirmar.length})`),
       h('div', { className: 'lista' }, porConfirmar.map(c => tarjetaCita(c, true)))),
-    porRecordar.length && h('details', { className: 'alerta-pendientes' },
+    porRecordar.length && h('details', { className: 'alerta-pendientes', open: recordarAbierto, ontoggle: ev => { recordarAbierto = ev.target.open; } },
       h('summary', {}, `Recordar las de mañana (${porRecordar.length})`),
       h('div', { className: 'lista' }, porRecordar.map(c => tarjetaCita(c, true)))),
     selector, zona, detalle);
@@ -145,6 +148,7 @@ async function agenda(sigue) {
 }
 
 const CAMPOS_CITA = '*, clientas(nombre, telefono, notas_clienta(identificador)), servicios(nombre), cita_extras(nombre)';
+const CAMBIO = 'Esa cita cambió: puede que la clienta la haya cancelado. Revisa la agenda.';
 const METODOS = { efectivo: 'Efectivo', transferencia: 'Transferencia', nequi: 'Nequi', daviplata: 'Daviplata', 'bre-b': 'Bre-B', otro: 'Otro' };
 
 // Precio de hoy para una cita que se guardó sin valor: el de la clienta o el estándar, más los extras.
@@ -172,7 +176,9 @@ async function cobrar(c, volver = agenda) {
   const guardarPago = async (cobrado, como) => {
     if (guardando) return;
     guardando = true;
-    try { await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id)); } finally { guardando = false; }
+    let hechas;
+    try { hechas = await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id).neq('estado', 'cancelada').select('id')); } finally { guardando = false; }
+    if (!hechas.length) { aviso(CAMBIO); return volver(); }
     aviso(cobrado === null ? 'Cita terminada, sin pago todavía.' : 'Pago guardado en la caja.');
     ofrecerRetoque(c, volver);
   };
@@ -210,7 +216,11 @@ function enlaceRecordatorio(c) {
 }
 
 function tarjetaCita(c, conFecha = false) {
-  const estado = async e => { await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id)); await agenda(); };
+  const estado = async e => {
+    const hechas = await pedir(sb.from('citas').update({ estado: e }).eq('id', c.id).in('estado', ['pendiente', 'confirmada']).select('id'));
+    if (!hechas.length) aviso(CAMBIO);
+    await agenda();
+  };
   const activa = c.estado === 'pendiente' || c.estado === 'confirmada';
   const wa = enlaceWhatsApp(c.clientas.telefono);
   const [etiqueta, clase] = ESTADOS_ADMIN[c.estado] || [c.estado, ''];
@@ -275,14 +285,18 @@ function mover(c) {
 
 async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, ademas = [] } = {}) {
   marcar('Agenda');
+  enVivo(null);
+  const mia = navegacion;
   const [cs, ss, xs, recientes] = await Promise.all([
     pedir(sb.from('clientas').select('id, nombre, telefono, notas_clienta(identificador)').eq('activa', true).order('nombre')),
     pedir(sb.from('servicios').select('*').eq('activo', true).order('orden').order('nombre')),
     pedir(sb.from('extras').select('*').eq('activo', true).order('nombre')),
     pedir(sb.from('citas').select('clienta_id, servicio_id').order('inicia', { ascending: false }).limit(60)),
   ]);
+  if (mia !== navegacion) return; // ya se fue a otra pestaña
   if (!ss.length) return aviso('No hay servicios disponibles. Actívalos en Ajustes.');
   let elegida = null;
+  let suyos = new Map(); // lo que se demora ESA clienta, para el menú
   const [lc, buscar] = campo('Clienta', { type: 'search', placeholder: 'Escribe el nombre o identificador' });
   const resultados = h('div', { className: 'lista' });
   const buscarClienta = () => {
@@ -302,7 +316,7 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, a
       ...(halladas.length > 8 ? [h('p', { className: 'suave' }, `Hay ${halladas.length}. Escribe más para afinar.`)] : []),
       h('button', { type: 'button', onclick: () => clientaRapida(q) }, '+ Clienta nueva'));
   };
-  const elegir = x => {
+  const elegir = async x => {
     if (elegida && elegida !== x) { elegidos = []; con.clear(); } // otra clienta: no hereda lo escogido
     elegida = x;
     lc.hidden = !!x;
@@ -310,20 +324,16 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, a
     // Se propone el último servicio de esa clienta.
     const ultimo = x && recientes.find(r => r.clienta_id === x.id)?.servicio_id;
     if (ultimo && !elegidos.length && ss.some(v => v.id === ultimo)) elegidos = [ultimo];
-    pintarServicios();
     buscarClienta();
-    cambiar();
-    cargarTiempos(x);
-  };
-  // El menú muestra lo que se demora ESA clienta, no el tiempo normal.
-  let suyos = new Map();
-  const cargarTiempos = async x => {
-    suyos = new Map();
-    if (!x) return;
-    const filas = await pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', x.id));
-    if (elegida !== x || !filas.length) return;
+    // Primero sus tiempos, para que el menú no cambie ni se cierre mientras se está escogiendo.
+    menu.replaceChildren(h('p', { className: 'suave' }, 'Cargando sus tiempos…'));
+    zona.replaceChildren();
+    let filas = [];
+    if (x) try { filas = await pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', x.id)); } catch { /* pedir ya avisó */ }
+    if (elegida !== x) return;
     suyos = new Map(filas.map(t => [t.servicio_id, t.minutos]));
     pintarServicios();
+    cambiar();
   };
   function clientaRapida(sugerido) {
     const [ln, n] = campo('Nombre', { value: sugerido, required: true, maxLength: 120 });
@@ -500,6 +510,9 @@ function accionesClienta(c, citas) {
 }
 
 async function ficha(c, todas) {
+  marcar('Clientas');
+  enVivo(null);
+  const mia = navegacion;
   const [servicios, tiempos, nota, citas, precios] = await Promise.all([
     pedir(sb.from('servicios').select('*').eq('activo', true).order('orden').order('nombre')),
     c ? pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', c.id)) : [],
@@ -507,6 +520,7 @@ async function ficha(c, todas) {
     c ? pedir(sb.from('citas').select('*, servicios(nombre), cita_extras(nombre)').eq('clienta_id', c.id).order('inicia', { ascending: false })) : [],
     c ? pedir(sb.from('precios_clienta').select('*').eq('clienta_id', c.id)) : [],
   ]);
+  if (mia !== navegacion) return; // ya se fue a otra pestaña
   const propios = new Map(tiempos.map(t => [t.servicio_id, t.minutos]));
   const [ln, nombre] = campo('Nombre completo', { value: c?.nombre ?? '', required: true, maxLength: 120 });
   const [lpa, pais] = selectorPais(c?.pais);
@@ -553,6 +567,9 @@ async function ficha(c, todas) {
     h('form', { className: 'lista', onsubmit: unaVez(async () => {
       const datos = { nombre: nombre.value.trim(), pais: pais.value, telefono: telefonoCompleto(pais.value, tel.value), correo: correo.value.trim(),
         tipo: tipo.value.trim() || 'Estándar', perfilada: habilitada.checked };
+      // Se habilita de última: así no puede reservar antes de tener sus tiempos y precios.
+      const habilitar = datos.perfilada && !c?.perfilada;
+      if (habilitar) datos.perfilada = false;
       const guardada = await pedir(c
         ? sb.from('clientas').update(datos).eq('id', c.id).select().single()
         : sb.from('clientas').insert(datos).select().single());
@@ -566,6 +583,7 @@ async function ficha(c, todas) {
       const quita = valores.filter(v => v.e.value === '').map(v => v.s.id);
       if (pon.length) await pedir(sb.from('precios_clienta').upsert(pon.map(v => ({ clienta_id: c.id, servicio_id: v.s.id, precio: dinero(v.e) }))));
       if (quita.length) await pedir(sb.from('precios_clienta').delete().eq('clienta_id', c.id).in('servicio_id', quita));
+      if (habilitar) await pedir(sb.from('clientas').update({ perfilada: true }).eq('id', c.id));
       aviso('Perfil guardado.'); await clientas();
     }) },
       lpa, ln, li, lt, lc,

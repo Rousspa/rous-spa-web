@@ -973,3 +973,8 @@ button.chip { white-space: normal; max-width: 100%; text-align: center; }
   .tarjeta { break-inside: avoid; box-shadow: none; }
 }
 .enlace-borrar { background: none; border: 0; box-shadow: none; color: var(--suave); text-decoration: underline; font-size: 0.85rem; min-height: 36px; align-self: flex-end; }
+
+/* Celulares angostos: las 5 pestañas y los 5 periodos caben en una línea. */
+@media (max-width: 380px) {
+  .pestanas button, .segmento.cinco button { font-size: 11.5px; padding-left: 1px; padding-right: 1px; white-space: nowrap; min-width: 0; }
+}
