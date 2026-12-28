@@ -16,3 +16,17 @@ self.addEventListener('fetch', e => {
     return (await caches.match(e.request, { ignoreSearch: true })) || caches.match(corta, { ignoreSearch: true });
   }));
 });
+
+self.addEventListener('push', e => {
+  const d = e.data?.json() ?? {};
+  e.waitUntil(self.registration.showNotification(d.titulo ?? 'Rous Spa', {
+    body: d.cuerpo, icon: 'img/icono-192.png', badge: 'img/icono-192.png', data: d.url ?? 'index.html' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL(e.notification.data, self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: 'window' }).then(ventanas => {
+    const v = ventanas[0];
+    return v ? v.focus().then(x => x.navigate(url)).catch(() => clients.openWindow(url)) : clients.openWindow(url);
+  }));
+});

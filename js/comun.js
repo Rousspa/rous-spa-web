@@ -1,6 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, ZONA } from './config.js';
 import { vigilarVersion } from './actualizar.js';
+import { olvidarAvisos } from './push.js';
 
 // Se lee antes de crear el cliente, que borra la dirección al usarla.
 // Una sola dirección: las antiguas llevan a rousspa.com conservando la página.
@@ -300,7 +301,11 @@ export function formularioDeAcceso({ permitirRegistro }) {
 // Muestra el acceso o la aplicación según haya sesión.
 export function arrancar({ permitirRegistro, alEntrar, alSalir }) {
   const salir = document.getElementById('salir');
-  salir.addEventListener('click', () => sb.auth.signOut());
+  salir.addEventListener('click', async () => {
+    // Sin internet o si tarda, igual se sale.
+    await Promise.race([olvidarAvisos().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+    await sb.auth.signOut();
+  });
   let actual;
   sb.auth.onAuthStateChange((_evento, sesion) => {
     const id = sesion?.user.id ?? null;

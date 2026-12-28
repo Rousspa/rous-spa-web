@@ -1,5 +1,6 @@
 import { sb, h, app, pintar, pedir, aviso, arrancar, chip, campo, campoDinero, dinero, menuManosPies, desglose, calendario, selectorDeHora, fechaDe, fechaLarga, hora, hoy, instante, duracion, unaVez, enlaceWhatsApp, selectorPais, nombrePais, telefonoCompleto, pesos } from './comun.js';
 import { informes, traerCitas, descargarCsv } from './informes.js';
+import { tarjetaAvisos } from './push.js';
 import { rejilla, sumarDias, lunesDe, diaSemana } from './rejilla.js';
 
 // El identificador es privado: se ve en el panel, nunca en mensajes a la clienta.
@@ -131,6 +132,7 @@ async function agenda() {
     h('div', { className: 'cabecera-seccion' },
       h('h1', {}, 'Agenda'),
       h('button', { className: 'principal', onclick: () => nuevaCita() }, '+ Nueva cita')),
+    tarjetaAvisos('Recibe un aviso cuando alguien se registre o agende una cita.'),
     porConfirmar.length && h('details', { className: 'alerta-pendientes', open: true },
       h('summary', {}, `Por confirmar (${porConfirmar.length})`),
       h('div', { className: 'lista' }, porConfirmar.map(c => tarjetaCita(c, true)))),

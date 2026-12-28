@@ -1,4 +1,5 @@
 import { sb, h, pintar, pedir, aviso, arrancar, chip, campo, selectorDeHora, fechaDe, fechaLarga, hora, hoy, duracion, enlaceWhatsApp, selectorPais, telefonoCompleto, menuManosPies, desglose, unaVez, descargarEvento, pesos, pantallaNuevaClave } from './comun.js';
+import { tarjetaAvisos } from './push.js';
 
 let cuenta, clienta, ajustes, servicios, extras, precios, tiempos, hasta, esAdmin, atencion;
 const estados = { pendiente: 'Pendiente de confirmación', confirmada: 'Confirmada', cancelada: 'Cancelada', atendida: 'Atendida', no_asistio: 'No asististe' };
@@ -63,6 +64,7 @@ async function portada() {
         h('h1', {}, '¡Gracias por registrarte!'),
         h('p', { className: 'suave' }, 'Alejandra va a revisar tu perfil para calcular el tiempo de tus citas. Apenas lo haga podrás reservar aquí.'),
         h('button', { className: 'principal', onclick: () => location.reload() }, 'Revisar de nuevo')),
+      tarjetaAvisos('Activa las notificaciones y te avisamos cuando ya puedas reservar.'),
       botonWhatsApp(), misDatos(), enlaceAdmin());
   }
   const citas = await citasProximas();
@@ -71,6 +73,7 @@ async function portada() {
     .lt('termina', new Date().toISOString()).in('estado', ['confirmada', 'atendida']).order('inicia', { ascending: false }).limit(1));
   const retoque = ultima && !citas.length && servicios.find(s => s.id === ultima.servicio_id);
   pintar(
+    tarjetaAvisos('Recibe un aviso cuando confirmen o cambien tu cita, y un recordatorio el día antes.'),
     h('section', { className: 'hero-bienvenida' },
       h('h1', {}, `Hola, ${clienta.nombre.split(' ')[0]}`),
       h('p', { className: 'suave' }, 'Agenda y administra tus citas en segundos.'),
