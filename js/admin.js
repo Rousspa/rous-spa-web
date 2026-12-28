@@ -243,7 +243,12 @@ function formularioHora({ servicioId, extras, clientaId, ignorar, textoBoton, gu
   let elegida = null;
   const [lf, f] = campo('Fecha', { type: 'date', value: dia });
   let primeraCarga = !!horaFija; // no cambiar la fecha que se tocó en el calendario
-  const [lh, t] = campo('Hora', { type: 'time', step: 300, value: horaFija });
+  const [lh, t] = campo('Hora (en punto)', { tag: 'select' });
+  t.append(h('option', { value: '' }, 'Elegir'), ...Array.from({ length: 17 }, (_, i) => {
+    const v = `${String(i + 6).padStart(2, '0')}:00`;
+    return h('option', { value: v }, hora(instante(hoy(), v)));
+  }));
+  t.value = horaFija;
   const otra = h('details', { open: !!horaFija }, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
   const sugeridas =
     selectorDeHora({ servicioId, extras, clientaId, ignorar, inicial,
@@ -685,12 +690,11 @@ async function ajustes() {
   const [r2, minAnt] = numero('Anticipación mínima para reservar (minutos)', reglas.anticipacion_minutos, 0, 20160);
   const [r3, maxCitas] = numero('Citas programadas máximas por clienta', reglas.max_citas_activas, 1, 50);
   const [r4, dias] = numero('Con cuántos días de adelanto se puede reservar', reglas.dias_anticipacion, 1, 365);
-  const [r5, paso] = numero('Cada cuántos minutos se ofrecen horas', reglas.paso_minutos, 5, 120);
   const [r6, wsp] = campo('WhatsApp del spa (botón para clientas)', { type: 'tel', value: reglas.whatsapp, maxLength: 20 });
   const formReglas = h('form', { className: 'tarjeta', onsubmit: unaVez(() => guardar(sb.from('ajustes').update({
     horas_cancelacion: Number(hCancel.value), anticipacion_minutos: Number(minAnt.value), max_citas_activas: Number(maxCitas.value),
-    dias_anticipacion: Number(dias.value), paso_minutos: Number(paso.value), whatsapp: wsp.value.replace(/\D/g, ''),
-  }).eq('id', true))) }, r1, r2, r3, r4, r5, r6, h('button', { className: 'principal' }, 'Guardar reglas'));
+    dias_anticipacion: Number(dias.value), whatsapp: wsp.value.replace(/\D/g, ''),
+  }).eq('id', true))) }, r1, r2, r3, r4, r6, h('button', { className: 'principal' }, 'Guardar reglas'));
 
   const filaServicio = s => {
     const [ln, n] = campo('Nombre', { value: s?.nombre ?? '', required: true });
