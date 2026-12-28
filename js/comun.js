@@ -27,14 +27,14 @@ export function h(tag, props = {}, ...hijos) {
   return e;
 }
 // Cada pantalla nueva olvida cómo se refrescaba la anterior.
-let pantalla = 0, refrescar = null, pendiente = false, espera;
+let pantalla = 0, refrescar = null, pendiente = false, enCurso = false, espera;
 export const pintar = (...hijos) => { pantalla++; refrescar = null; app.replaceChildren(...hijos.flat().filter(Boolean)); window.scrollTo(0, 0); };
 
 // Las pantallas de consulta se anotan aquí para actualizarse solas. `fn` recibe `sigue()`,
 // que deja de ser cierto si la persona ya cambió de pantalla o está escribiendo.
 export const enVivo = fn => { refrescar = fn; };
 const ocupado = () => (app.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))
-  || !!app.querySelector('details[open]:not(.alerta-pendientes), .arrastrando')
+  || !!app.querySelector('details[open]:not(.alerta-pendientes), .arrastrando, .tocando')
   || [...app.querySelectorAll('input[type=search]')].some(e => e.value);
 function actualizar(ms = 700) {
   pendiente = true;
@@ -43,10 +43,12 @@ function actualizar(ms = 700) {
     if (!refrescar) { pendiente = false; return; }
     if (document.hidden || !navigator.onLine) return; // al volver se hace
     if (ocupado()) return actualizar(3000);
+    if (enCurso) return actualizar(); // una a la vez: si no, la vieja pisa a la nueva
     pendiente = false;
+    enCurso = true;
     const esta = pantalla, y = scrollY;
     let pinto = false; // solo se devuelve el scroll si de verdad se redibujó esta misma pantalla
-    try { await refrescar(() => (pinto = esta === pantalla && !ocupado())); } catch { return; }
+    try { await refrescar(() => (pinto = esta === pantalla && !ocupado())); } catch { return; } finally { enCurso = false; }
     if (pinto) scrollTo(0, y);
   }, ms);
 }

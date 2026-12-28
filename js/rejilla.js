@@ -50,10 +50,9 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
     let toque = null, arrastrando = false, huboArrastre = false, destino = null, reloj;
 
     const empezar = () => {
+      if (!e.isConnected) return soltar(true);
       arrastrando = huboArrastre = true;
       e.classList.add('arrastrando');
-      // Se escucha en toda la ventana: si el navegador suelta la captura, la cita no queda pegada.
-      for (const [tipo, f] of enVentana) addEventListener(tipo, f);
       try { e.setPointerCapture(toque.id); } catch { /* el dedo ya se levantó */ }
       navigator.vibrate?.(20);
     };
@@ -70,13 +69,25 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
       // Cerca del borde, la pantalla se desliza sola.
       if (ev.clientY < 130) scrollBy({ top: -12, behavior: 'instant' }); else if (ev.clientY > innerHeight - 110) scrollBy({ top: 12, behavior: 'instant' });
     };
+    const mover = ev => {
+      // El botón del ratón se soltó donde no nos enteramos.
+      if (!toque.dedo && !(ev.buttons & 1)) return soltar(true);
+      if (!arrastrando) {
+        if (Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) <= 8) return;
+        if (toque.dedo) return soltar(true); // estaba deslizando la pantalla
+        empezar();
+      }
+      if (arrastrando) seguir(ev);
+    };
+    // Se escucha en toda la ventana desde que se presiona: si el puntero sale de la cita, no queda pegada.
     const propio = f => ev => { if (toque && ev.pointerId === toque.id) f(ev); };
-    const enVentana = [['pointermove', propio(seguir)], ['pointerup', propio(() => soltar(false))], ['pointercancel', propio(() => soltar(true))]];
+    const enVentana = [['pointermove', propio(mover)], ['pointerup', propio(() => soltar(false))], ['pointercancel', propio(() => soltar(true))]];
     const soltar = async cancelado => {
       clearTimeout(reloj);
       for (const [tipo, f] of enVentana) removeEventListener(tipo, f);
       const fue = arrastrando, a = destino;
       toque = null; arrastrando = false; destino = null;
+      e.classList.remove('tocando'); // mientras está presionada, la agenda no se redibuja
       if (!fue) return;
       e.classList.remove('arrastrando');
       const cambio = !cancelado && a && (a.fecha !== fechaDe(c.inicia) || a.min !== ini);
@@ -86,19 +97,13 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
     if (movible) {
       e.addEventListener('pointerdown', ev => {
         if (ev.button) return;
+        clearTimeout(reloj);
         huboArrastre = false;
         toque = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, dentro: ev.clientY - e.getBoundingClientRect().top, dedo: ev.pointerType !== 'mouse' };
+        e.classList.add('tocando');
+        for (const [tipo, f] of enVentana) addEventListener(tipo, f);
         if (toque.dedo) reloj = setTimeout(() => toque && empezar(), ESPERA_DEDO);
       });
-      e.addEventListener('pointermove', ev => {
-        if (!toque || ev.pointerId !== toque.id) return;
-        if (arrastrando || Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) <= 8) return;
-        if (toque.dedo) { clearTimeout(reloj); toque = null; return; } // estaba deslizando la pantalla
-        empezar();
-        seguir(ev);
-      });
-      e.addEventListener('pointerup', () => soltar(false));
-      e.addEventListener('pointercancel', () => soltar(true));
       // Mientras se arrastra con el dedo, la pantalla no se desliza.
       e.addEventListener('touchmove', ev => { if (arrastrando) ev.preventDefault(); }, { passive: false });
       e.addEventListener('contextmenu', ev => ev.preventDefault());

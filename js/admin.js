@@ -28,7 +28,7 @@ async function inicio() {
   }
   if (!barra?.isConnected) {
     barra = h('nav', { className: 'pestanas' }, Object.entries({ Agenda: agenda, Clientas: clientas, Caja: () => caja(), Informes: () => verInformes(), Ajustes: ajustes })
-      .map(([t, f]) => h('button', { 'data-t': t, onclick: f }, t)));
+      .map(([t, f]) => h('button', { 'data-t': t, onclick: () => { enVivo(null); f(); } }, t)));
     document.body.append(barra);
     document.body.classList.add('con-pestanas');
   }
