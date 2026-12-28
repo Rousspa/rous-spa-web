@@ -313,6 +313,17 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, a
     pintarServicios();
     buscarClienta();
     cambiar();
+    cargarTiempos(x);
+  };
+  // El menú muestra lo que se demora ESA clienta, no el tiempo normal.
+  let suyos = new Map();
+  const cargarTiempos = async x => {
+    suyos = new Map();
+    if (!x) return;
+    const filas = await pedir(sb.from('tiempos_clienta').select('*').eq('clienta_id', x.id));
+    if (elegida !== x || !filas.length) return;
+    suyos = new Map(filas.map(t => [t.servicio_id, t.minutos]));
+    pintarServicios();
   };
   function clientaRapida(sugerido) {
     const [ln, n] = campo('Nombre', { value: sugerido, required: true, maxLength: 120 });
@@ -341,7 +352,7 @@ async function nuevaCita({ horaFija = '', clientaId = null, servicioId = null, a
   const chipsExtras = h('div', { className: 'fila' });
   const pintarServicios = () => {
     menu.replaceChildren(menuManosPies({ servicios: ss, elegidos, alCambiar: ids => { elegidos = ids; cambiar(); },
-      detalle: x => h('span', { className: 'duracion' }, duracion(x.minutos_base)) }));
+      detalle: x => h('span', { className: 'duracion' }, duracion(suyos.get(x.id) ?? x.minutos_base)) }));
     pintarExtras();
   };
   const pintarExtras = () => chipsExtras.replaceChildren(...xs.map(x => chip(`+ ${x.nombre}`, con.has(x.id), () => {
