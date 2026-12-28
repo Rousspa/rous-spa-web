@@ -1,7 +1,7 @@
 // Calendario por horas (semana o día) con citas que se arrastran, como en Google Calendar.
 import { h, fechaDe, fechaLarga, hora, hoy, instante } from './comun.js';
 
-const PASO = 60;          // las citas solo empiezan en horas en punto
+const PASO = 15;          // minutos a los que "salta" una cita al soltarla
 const ALTO = 1;           // píxeles por minuto
 const ESPERA_DEDO = 350;  // en el celular hay que dejar el dedo para arrastrar; así se puede seguir deslizando
 
@@ -33,7 +33,7 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
     col.addEventListener('click', ev => {
       if (ev.target.closest('.evento')) return;
       const m = desde + (ev.clientY - col.getBoundingClientRect().top) / ALTO;
-      alTocarHueco(f, hhmm(Math.floor(m / PASO) * PASO));
+      alTocarHueco(f, hhmm(Math.floor(m / 30) * 30));
     });
     return col;
   });
@@ -60,7 +60,7 @@ export function rejilla({ dias, citas, bloqueos, horarios, cerrados, nombreDe, a
       const col = columnas.find(x => { const r = x.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX < r.right; })
         ?? columnas.find(x => x.dataset.fecha === (destino?.fecha ?? fechaDe(c.inicia)));
       const r = col.getBoundingClientRect();
-      const m = Math.min(Math.floor((1440 - dura) / PASO) * PASO, Math.max(0, Math.round((desde + (ev.clientY - toque.dentro - r.top) / ALTO) / PASO) * PASO));
+      const m = Math.min(1440 - dura, Math.max(0, Math.round((desde + (ev.clientY - toque.dentro - r.top) / ALTO) / PASO) * PASO));
       destino = { fecha: col.dataset.fecha, min: m };
       if (e.parentElement !== col) { col.append(e); try { e.setPointerCapture(toque.id); } catch { /* el dedo ya se levantó */ } }
       e.style.top = `${(m - desde) * ALTO}px`;

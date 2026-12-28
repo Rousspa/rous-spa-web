@@ -243,12 +243,7 @@ function formularioHora({ servicioId, extras, clientaId, ignorar, textoBoton, gu
   let elegida = null;
   const [lf, f] = campo('Fecha', { type: 'date', value: dia });
   let primeraCarga = !!horaFija; // no cambiar la fecha que se tocó en el calendario
-  const [lh, t] = campo('Hora (en punto)', { tag: 'select' });
-  t.append(h('option', { value: '' }, 'Elegir'), ...Array.from({ length: 17 }, (_, i) => {
-    const v = `${String(i + 6).padStart(2, '0')}:00`;
-    return h('option', { value: v }, hora(instante(hoy(), v)));
-  }));
-  t.value = horaFija;
+  const [lh, t] = campo('Hora', { type: 'time', step: 300, value: horaFija });
   const otra = h('details', { open: !!horaFija }, h('summary', {}, 'Poner cualquier otra hora (solo tú)'), h('div', { className: 'tarjeta' }, lf, lh));
   const sugeridas =
     selectorDeHora({ servicioId, extras, clientaId, ignorar, inicial,
