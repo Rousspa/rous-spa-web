@@ -179,11 +179,14 @@ async function cobrar(c, volver = agenda) {
   const guardarPago = async (cobrado, como) => {
     if (guardando) return;
     guardando = true;
-    let hechas;
-    try { hechas = await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id).neq('estado', 'cancelada').select('id')); } catch (err) { guardando = false; throw err; }
-    if (!hechas.length) { aviso(CAMBIO); return volver(); }
-    aviso(cobrado === null ? 'Cita terminada, sin pago todavía.' : 'Pago guardado en la caja.');
-    await ofrecerRetoque(c, volver);
+    // Si algo falla por la red, los botones vuelven a responder.
+    try {
+      const hechas = await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id).neq('estado', 'cancelada').select('id'));
+      aviso(!hechas.length ? CAMBIO : cobrado === null ? 'Cita terminada, sin pago todavía.' : 'Pago guardado en la caja.');
+      if (mia !== navegacion) return; // ya se fue a otra pantalla mientras guardaba
+      if (!hechas.length) await volver();
+      else await ofrecerRetoque(c, volver);
+    } finally { guardando = false; }
   };
   pintar(h('h1', {}, 'Terminar y cobrar'), h('p', {}, `${nombreAdmin(c.clientas)} · ${detalleServicio(c)}`),
     h('form', { className: 'tarjeta', onsubmit: unaVez(async () => {
@@ -322,7 +325,14 @@ function formularioHora({ servicioId, extras, clientaId, ignorar, textoBoton, gu
       if (!iso) return aviso('Elige una hora.');
       const boton = ev.currentTarget;
       boton.disabled = true;
-      try { await guardar(iso); dia = fechaDe(iso); aviso('Cita guardada.'); await agenda(); }
+      const mia = navegacion;
+      try {
+        await guardar(iso);
+        aviso('Cita guardada.');
+        if (mia !== navegacion) return; // ya se fue a otra pantalla mientras guardaba
+        dia = fechaDe(iso);
+        await agenda();
+      }
       finally { boton.disabled = false; }
     } }, textoBoton));
 }
