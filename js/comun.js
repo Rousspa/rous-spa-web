@@ -48,8 +48,10 @@ function actualizar(ms = 700) {
     enCurso = true;
     const esta = pantalla, y = scrollY;
     let pinto = false; // solo se devuelve el scroll si de verdad se redibujó esta misma pantalla
-    try { await refrescar(() => (pinto = esta === pantalla && !ocupado())); } catch { return; } finally { enCurso = false; }
+    let frenado = false; // se puso a escribir o a arrastrar mientras llegaban los datos
+    try { await refrescar(() => (pinto = esta === pantalla && !(frenado = ocupado()))); } catch { return; } finally { enCurso = false; }
     if (pinto) scrollTo(0, y);
+    else if (frenado) actualizar(3000);
   }, ms);
 }
 let canal;

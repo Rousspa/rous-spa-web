@@ -38,7 +38,7 @@ const marcar = t => { navegacion++; for (const b of barra.children) b.setAttribu
 const enPestana = t => barra?.isConnected && barra.querySelector(`[data-t="${t}"]`).getAttribute('aria-pressed') === 'true';
 const quitarBarra = () => { barra?.remove(); document.body.classList.remove('con-pestanas'); };
 
-const verInformes = () => { marcar('Informes'); return informes(METODOS, () => enPestana('Informes')); };
+const verInformes = () => { enVivo(null); marcar('Informes'); return informes(METODOS, () => enPestana('Informes')); };
 
 // Para citas anotadas por error. Cancelar, en cambio, las deja contadas en los informes.
 function botonEliminarCita(c, volver) {
@@ -122,7 +122,7 @@ async function agenda(sigue) {
     const f = fechaDe(iso), t = new Date(Date.parse(iso) - 5 * 36e5).toISOString().slice(11, 16);
     const fin = Date.parse(iso) + (Date.parse(c.termina) - Date.parse(c.inicia));
     const tFin = new Date(fin - 5 * 36e5).toISOString().slice(11, 16);
-    const enHorario = !datos.cerrados.includes(f) && horarios.some(x => x.dia_semana === diaSemana(f) && t >= x.abre.slice(0, 5) && tFin <= x.cierra.slice(0, 5))
+    const enHorario = fechaDe(fin) === f && !datos.cerrados.includes(f) && horarios.some(x => x.dia_semana === diaSemana(f) && t >= x.abre.slice(0, 5) && tFin <= x.cierra.slice(0, 5))
       && !bloqueos.some(b => Date.parse(b.inicia) < fin && Date.parse(b.termina) > Date.parse(iso));
     if (!confirm(`¿Mover la cita de ${nombreAdmin(c.clientas)} al ${fechaLarga(f)} a las ${hora(iso)}?${c.estado === 'pendiente' ? ' Quedará confirmada.' : ''}${enHorario ? '' : ' Ojo: queda fuera de tu horario o en horas bloqueadas.'}`)) return dibujar();
     try { await pedir(sb.rpc('reprogramar_cita', { p_cita: c.id, p_inicia: iso })); }
@@ -703,6 +703,7 @@ async function caja(sigue) {
 }
 
 async function ajustes() {
+  enVivo(null); // que una actualización pendiente de otra pantalla no la quite
   marcar('Ajustes');
   const [reglas, servicios, horarios, cerrados, bloqueos, extras] = await Promise.all([
     pedir(sb.from('ajustes').select('*').single()),
