@@ -179,11 +179,12 @@ async function cobrar(c, volver = agenda) {
   const guardarPago = async (cobrado, como) => {
     if (guardando) return;
     guardando = true;
+    const antes = navegacion;
     // Si algo falla por la red, los botones vuelven a responder.
     try {
       const hechas = await pedir(sb.from('citas').update({ estado: 'atendida', cobrado, metodo_pago: como }).eq('id', c.id).neq('estado', 'cancelada').select('id'));
       aviso(!hechas.length ? CAMBIO : cobrado === null ? 'Cita terminada, sin pago todavía.' : 'Pago guardado en la caja.');
-      if (mia !== navegacion) return; // ya se fue a otra pantalla mientras guardaba
+      if (antes !== navegacion) return; // ya se fue a otra pantalla mientras guardaba
       if (!hechas.length) await volver();
       else await ofrecerRetoque(c, volver);
     } finally { guardando = false; }
