@@ -293,6 +293,7 @@ function tarjetaCita(c, conFecha = false) {
       !futura && h('button', { className: 'crece', onclick: unaVez(async () => {
         if (confirm(`¿Marcar que ${nombreAdmin(c.clientas)} no asistió?`)) await estado('no_asistio');
       }) }, 'No asistió'),
+      h('button', { className: 'crece', onclick: () => cambiarServicios(c) }, 'Cambiar servicios'),
       h('button', { className: 'crece', onclick: () => mover(c) }, 'Reprogramar'),
       h('button', { className: 'crece peligro-suave', onclick: unaVez(async () => {
         if (!confirm(`¿Cancelar la cita de ${nombreAdmin(c.clientas)}?`)) return;
@@ -336,6 +337,125 @@ function formularioHora({ servicioId, extras, clientaId, ignorar, textoBoton, gu
       }
       finally { boton.disabled = false; }
     } }, textoBoton));
+}
+
+// Cambia los servicios de una cita ya agendada: recalcula tiempo y valor, y revisa que quepa.
+async function cambiarServicios(c) {
+  enVivo(null);
+  const mia = ++navegacion;
+  const de = tabla => pedir(sb.from(tabla).select('*').eq('clienta_id', c.clienta_id));
+  const [ss, xs, propios, tiempos, horarios, cerrados] = await Promise.all([
+    pedir(sb.from('servicios').select('*').eq('activo', true).order('orden').order('nombre')),
+    pedir(sb.from('extras').select('*').eq('activo', true).order('nombre')),
+    de('precios_clienta'), de('tiempos_clienta'),
+    pedir(sb.from('horarios').select('*')),
+    pedir(sb.from('dias_cerrados').select('fecha')),
+  ]);
+  if (mia !== navegacion) return;
+  const minutosDe = s => tiempos.find(t => t.servicio_id === s.id)?.minutos ?? s.minutos_base;
+  const precioDe = s => propios.find(p => p.servicio_id === s.id)?.precio ?? s.precio;
+  const antes = (c.cita_extras ?? []).map(x => x.nombre);
+  const faltan = antes.filter(n => ![...ss, ...xs].some(x => x.nombre === n));
+  if (!ss.some(s => s.id === c.servicio_id)) faltan.unshift(c.servicios.nombre);
+  let elegidos = [...ss.filter(s => s.id === c.servicio_id), ...ss.filter(s => antes.includes(s.nombre) && s.id !== c.servicio_id)].map(s => s.id);
+  const con = new Set(xs.filter(x => antes.includes(x.nombre)).map(x => x.id));
+  const original = [...elegidos, ...con].sort().join();
+
+  const [lf, fecha] = campo('Fecha', { type: 'date', value: fechaDe(c.inicia) });
+  const [lh, t] = campo('Hora', { type: 'time', step: 300, value: new Date(Date.parse(c.inicia) - 5 * 36e5).toISOString().slice(11, 16) });
+  const resumen = h('div', { className: 'lista' });
+  const avisos = h('div', { className: 'lista' });
+  const guardar = h('button', { type: 'button', className: 'principal' }, 'Guardar cambios');
+  const minutos = () => ss.filter(s => elegidos.includes(s.id)).reduce((n, s) => n + minutosDe(s), 0)
+    + xs.filter(x => con.has(x.id)).reduce((n, x) => n + x.minutos, 0);
+
+  // Las citas y bloqueos del día escogido, para saber si el nuevo tiempo cabe.
+  let delDia = { fecha: '', citas: [], bloqueos: [] }, turno = 0;
+  let choque = false, fuera = false;
+  const revisar = async () => {
+    const mio = ++turno, f = fecha.value, dura = minutos();
+    guardar.disabled = true;
+    avisos.replaceChildren();
+    if (!f || !t.value || !elegidos.length) return;
+    if (delDia.fecha !== f) {
+      const desde = instante(f, '00:00'), hasta = instante(sumarDias(f, 1), '00:00');
+      const entre = (tabla, campos) => pedir(sb.from(tabla).select(campos).lt('inicia', hasta).gt('termina', desde));
+      const [citas, bloqueos] = await Promise.all([entre('citas', 'id, inicia, termina, estado, clientas(nombre)'), entre('bloqueos', '*')]);
+      if (mio !== turno) return;
+      delDia = { fecha: f, citas: citas.filter(x => x.id !== c.id && !['cancelada', 'no_asistio'].includes(x.estado)), bloqueos };
+    }
+    const cruza = (x, ini, fin) => Date.parse(x.inicia) < fin && Date.parse(x.termina) > ini;
+    const turnos = cerrados.some(x => x.fecha === f) ? [] : horarios.filter(x => x.dia_semana === diaSemana(f));
+    const enTurno = ini => turnos.some(x => ini >= Date.parse(instante(f, x.abre)) && ini + dura * 6e4 <= Date.parse(instante(f, x.cierra)));
+    const libre = ini => !delDia.citas.some(x => cruza(x, ini, ini + dura * 6e4));
+    const sinBloqueo = ini => !delDia.bloqueos.some(x => cruza(x, ini, ini + dura * 6e4));
+    const ini = Date.parse(instante(f, t.value)), fin = ini + dura * 6e4;
+    const otra = delDia.citas.find(x => cruza(x, ini, fin));
+    choque = !!otra;
+    fuera = !enTurno(ini) || !sinBloqueo(ini);
+    guardar.disabled = choque;
+    if (!choque && !fuera) return avisos.replaceChildren(h('p', { className: 'suave' }, `Cabe bien: de ${hora(new Date(ini))} a ${hora(new Date(fin))}.`));
+    // Horas de ese día en las que sí cabe: apertura de cada turno y horas en punto.
+    const opciones = [...new Set(turnos.flatMap(x => {
+      const abre = Date.parse(instante(f, x.abre)), lista = [abre];
+      for (let h24 = Number(x.abre.slice(0, 2)) + 1; h24 < 24; h24++) lista.push(Date.parse(instante(f, `${String(h24).padStart(2, '0')}:00`)));
+      return lista;
+    }))].filter(o => o > Date.now() && enTurno(o) && libre(o) && sinBloqueo(o)).sort((a, b) => a - b);
+    avisos.replaceChildren(
+      h('p', { className: 'tarjeta' }, choque
+        ? `Con ${duracion(dura)} se cruza con la cita de ${otra.clientas?.nombre ?? 'otra clienta'} (${hora(otra.inicia)} a ${hora(otra.termina)}). Cambia la hora.`
+        : `Ojo: de ${hora(new Date(ini))} a ${hora(new Date(fin))} queda fuera de tu horario o en horas bloqueadas. Puedes guardarla así o moverla.`),
+      h('span', { className: 'suave' }, opciones.length ? 'Horas de ese día en las que sí cabe:' : 'Ese día no hay un espacio libre para ese tiempo. Prueba otra fecha.'),
+      h('div', { className: 'grid-horas' }, opciones.map(o => chip(hora(new Date(o)), false, () => {
+        t.value = new Date(o - 5 * 36e5).toISOString().slice(11, 16); revisar();
+      }))));
+  };
+  const cambiar = () => {
+    const lineas = [...ss.filter(s => elegidos.includes(s.id)).map(s => [s.nombre, precioDe(s)]), ...xs.filter(x => con.has(x.id)).map(x => [x.nombre, x.precio])];
+    resumen.replaceChildren(...(elegidos.length
+      ? [desglose(lineas), h('p', { className: 'suave' }, `La cita pasa a durar ${duracion(minutos())}.`)]
+      : [h('p', { className: 'suave' }, 'Toca Manos o Pies y escoge al menos un servicio.')]));
+    revisar();
+  };
+  const extras = h('div', { className: 'fila' });
+  const pintarExtras = () => extras.replaceChildren(...xs.map(x => chip(`+ ${x.nombre}`, con.has(x.id), () => {
+    if (!con.delete(x.id)) con.add(x.id);
+    pintarExtras();
+    cambiar();
+  })));
+  for (const e of [fecha, t]) e.addEventListener('change', revisar);
+
+  guardar.addEventListener('click', unaVez(async () => {
+    const iso = instante(fecha.value, t.value), movida = Date.parse(iso) !== Date.parse(c.inicia);
+    if (!movida && !faltan.length && [...elegidos, ...con].sort().join() === original) return aviso('No has cambiado nada.');
+    if (fuera && !confirm('La cita queda fuera de tu horario o en horas bloqueadas. ¿Guardar así?')) return;
+    const [principal, ...otros] = elegidos;
+    const antesDe = navegacion;
+    guardar.disabled = true;
+    const r = await pedir(sb.rpc('cambiar_servicios_cita', { p_cita: c.id, p_servicio: principal, p_extras: [...otros, ...con], p_inicia: iso }));
+    aviso('Cita actualizada.');
+    if (antesDe !== navegacion) return;
+    dia = fecha.value;
+    // Sin notificaciones activadas, se le puede contar por WhatsApp.
+    const nombres = [...ss.filter(s => elegidos.includes(s.id)), ...xs.filter(x => con.has(x.id))].map(x => x.nombre).join(' + ');
+    const wa = !r?.push && enlaceWhatsApp(c.clientas.telefono,
+      `Hola ${c.clientas.nombre}, actualizamos tu cita: ${fechaLarga(fecha.value)} a las ${hora(iso)} (${nombres})${r?.precio ? `. Valor aproximado ${pesos(r.precio)}` : ''}.`);
+    if (!wa || Date.parse(iso) < Date.now()) return agenda();
+    pintar(h('h1', {}, 'Cita actualizada'), h('p', {}, `${nombreAdmin(c.clientas)} no tiene las notificaciones activadas.`),
+      h('a', { className: 'boton', href: wa, target: '_blank', rel: 'noopener' }, 'Avisarle por WhatsApp'),
+      h('button', { className: 'principal', onclick: agenda }, 'Listo'));
+  }));
+
+  pintarExtras();
+  pintar(h('h1', {}, 'Cambiar servicios'), h('p', {}, `${nombreAdmin(c.clientas)} · ${fechaLarga(fechaDe(c.inicia))}, ${hora(c.inicia)}`),
+    h('p', { className: 'suave' }, `Ahora: ${detalleServicio(c)}${c.precio ? ` · ${pesos(c.precio)}` : ''} · ${duracion(Math.round((Date.parse(c.termina) - Date.parse(c.inicia)) / 6e4))}`),
+    faltan.length && h('p', { className: 'tarjeta' }, `Ya no está disponible: ${faltan.join(', ')}. Escoge de nuevo.`),
+    menuManosPies({ servicios: ss, elegidos, alCambiar: ids => { elegidos = ids; cambiar(); },
+      detalle: s => h('span', { className: 'duracion' }, duracion(minutosDe(s))) }),
+    extras, resumen, h('div', { className: 'tarjeta' }, lf, lh), avisos,
+    h('p', { className: 'suave' }, 'Al guardar queda confirmada y a la clienta le llega un aviso.'),
+    guardar, h('button', { onclick: agenda }, 'Volver'));
+  cambiar();
 }
 
 function mover(c) {

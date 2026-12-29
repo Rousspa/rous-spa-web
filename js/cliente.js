@@ -37,6 +37,10 @@ const enlaceAdmin = () => esAdmin && h('a', { href: 'admin.html' }, 'Ir a mi pan
 const cerrado = f => !atencion.dias_semana.includes(new Date(f + 'T12:00:00Z').getUTCDay()) || atencion.cerrados.includes(f);
 const botonWhatsApp = () => ajustes.whatsapp && h('a', { className: 'boton', target: '_blank', rel: 'noopener',
   href: enlaceWhatsApp(ajustes.whatsapp, `Hola, soy ${clienta.nombre}. `) }, 'Escribir a Alejandra por WhatsApp');
+// Los servicios los cambia la administradora: la clienta solo se lo pide por WhatsApp.
+const pedirCambio = c => ajustes.whatsapp && h('a', { className: 'boton', target: '_blank', rel: 'noopener',
+  href: enlaceWhatsApp(ajustes.whatsapp, `Hola, soy ${clienta.nombre}. Deseo cambiar los servicios de mi cita del ${fechaLarga(fechaDe(c.inicia))} a las ${hora(c.inicia)} (${detalle(c)}).`) },
+  'Cambiar servicios por WhatsApp');
 const puedeCambiar = c => ['pendiente', 'confirmada'].includes(c.estado) && new Date(c.inicia) - Date.now() >= ajustes.horas_cancelacion * 36e5;
 
 const claseEstado = { confirmada: 'ok', pendiente: 'pendiente', cancelada: 'cancelada', atendida: 'atendida' };
@@ -100,6 +104,7 @@ async function portada(sigue) {
       c.precio > 0 && h('span', { className: 'suave' }, `Valor aproximado: ${pesos(c.precio)}`),
       h('button', { onclick: () => descargarEvento({ id: c.id, inicia: c.inicia, termina: c.termina,
         titulo: `Rous Spa: ${detalle(c)}` }) }, 'Guardar en mi calendario'),
+      pedirCambio(c),
       puedeCambiar(c)
         ? h('div', { className: 'fila' },
             h('button', { className: 'crece', onclick: () => reprogramar(c) }, 'Cambiar hora'),
