@@ -979,7 +979,7 @@ button.chip { white-space: normal; max-width: 100%; text-align: center; }
   .pestanas button, .segmento.cinco button { font-size: 11.5px; padding-left: 1px; padding-right: 1px; white-space: nowrap; min-width: 0; }
 }
 
-/* ---------- Estilo "liquid glass" (intenso): manda sobre lo anterior ---------- */
+/* ---------- Estilo "liquid glass" (suave): manda sobre lo anterior ---------- */
 :root {
   --suave: #4b2e28;
   --rosa-spa-oscuro: #7d2634;
@@ -988,24 +988,24 @@ button.chip { white-space: normal; max-width: 100%; text-align: center; }
   --radio-md: 16px;
 
   --vidrio-lente:
-    radial-gradient(125% 90% at 14% 0%, rgba(255,255,255,.84) 0%, rgba(255,255,255,0) 54%),
-    linear-gradient(155deg, rgba(255,253,252,.68), rgba(255,245,242,.48) 54%, rgba(252,233,228,.60));
+    radial-gradient(125% 90% at 14% 0%, rgba(255,255,255,.80) 0%, rgba(255,255,255,0) 54%),
+    linear-gradient(155deg, rgba(255,255,255,.58), rgba(255,255,255,.34) 54%, rgba(255,255,255,.50));
   --vidrio-hoja:
-    radial-gradient(135% 65% at 10% 0%, rgba(255,255,255,.82) 0%, rgba(255,255,255,0) 50%),
-    linear-gradient(145deg, rgba(255,255,255,.68), rgba(255,246,244,.48) 55%, rgba(253,238,234,.60));
-  --desenfoque-lente: blur(18px) saturate(195%) brightness(1.04);
-  --desenfoque-hero: blur(16px) saturate(180%) brightness(1.03);
+    radial-gradient(135% 65% at 10% 0%, rgba(255,255,255,.80) 0%, rgba(255,255,255,0) 50%),
+    linear-gradient(145deg, rgba(255,255,255,.66), rgba(255,255,255,.40) 55%, rgba(255,255,255,.56));
+  --desenfoque-lente: blur(18px) saturate(140%) brightness(1.03);
+  --desenfoque-hero: blur(16px) saturate(130%) brightness(1.02);
 
   --filo:
     inset 0 1.5px 0 rgba(255,255,255,.98),
     inset 1px 0 0 rgba(255,255,255,.72),
-    inset 0 -1.5px 0 rgba(196,133,105,.34),
+    inset 0 -1.5px 0 rgba(196,133,105,.26),
     inset 0 16px 24px -18px rgba(255,255,255,.95),
-    0 0 0 0.5px rgba(122,52,56,.14);
-  --flota: 0 14px 34px -8px rgba(122,52,56,.20), 0 3px 8px rgba(122,52,56,.08);
+    0 0 0 0.5px rgba(96,66,60,.16);
+  --flota: 0 14px 34px -8px rgba(82,56,50,.17), 0 3px 8px rgba(82,56,50,.07);
 }
 
-html { background: #f7e1dc; }
+html { background: #faf7f5; }
 body { background: transparent; }
 body::before {
   content: '';
@@ -1015,11 +1015,11 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(46vmax 34vmax at 4% 10%, #de8893 0%, transparent 66%),
-    radial-gradient(42vmax 36vmax at 98% 28%, #e6b28f 0%, transparent 64%),
-    radial-gradient(44vmax 34vmax at 8% 72%, #efb2c8 0%, transparent 68%),
-    radial-gradient(42vmax 34vmax at 94% 90%, #de8893 0%, transparent 65%),
-    linear-gradient(170deg, #fceee9, #f7dfd9 55%, #f3d4cf);
+    radial-gradient(30vmax 30vmax at 6% 14%, rgba(236,204,198,.75) 0 40%, transparent 70%),
+    radial-gradient(28vmax 28vmax at 100% 30%, rgba(232,210,184,.80) 0 40%, transparent 70%),
+    radial-gradient(30vmax 30vmax at 4% 72%, rgba(218,208,205,.70) 0 40%, transparent 70%),
+    radial-gradient(30vmax 30vmax at 96% 90%, rgba(236,206,196,.70) 0 40%, transparent 70%),
+    linear-gradient(170deg, #fcfaf8, #f8f4f2 55%, #f5efec);
 }
 
 /* Capa 1: Lentes con blur real + anillo Fresnel */
@@ -1088,20 +1088,20 @@ button, a.boton {
   border: 1px solid rgba(255,255,255,.85);
   background:
     radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.92), rgba(255,255,255,0) 60%),
-    linear-gradient(180deg, rgba(255,255,255,.82), rgba(252,237,233,.56));
+    linear-gradient(180deg, rgba(255,255,255,.80), rgba(255,255,255,.48));
   box-shadow: var(--filo), 0 4px 12px rgba(122,52,56,.13);
 }
 button:active:not(:disabled) { transform: scale(0.975); }
 button.principal, button[aria-pressed='true'], .calendario button[aria-pressed='true'], .paso-num {
   background:
     radial-gradient(110% 75% at 50% -10%, rgba(255,255,255,.38), rgba(255,255,255,0) 58%),
-    linear-gradient(180deg, #b54957 0%, #8c2c3a 100%);
+    linear-gradient(180deg, #b44c5c 0%, #9c3c4d 100%);
   color: #fff;
   border: 1px solid rgba(255,255,255,.48);
   box-shadow:
     inset 0 1.5px 0 rgba(255,255,255,.72),
-    inset 0 -8px 14px rgba(72,12,24,.28),
-    0 10px 22px -4px rgba(153,57,71,.46);
+    inset 0 -8px 14px rgba(72,12,24,.16),
+    0 8px 18px -6px rgba(153,57,71,.36);
 }
 button.principal:disabled { box-shadow: none; }
 button.peligro-suave {
@@ -1126,7 +1126,7 @@ a.boton-wa, a.link-wa {
 }
 
 /* Segmentos */
-.segmento { border-radius: 999px; background: rgba(255,255,255,.42); }
+.segmento { border-radius: 999px; background: rgba(255,255,255,.46); }
 .segmento button { background: transparent; border: 0; box-shadow: none; color: var(--suave); }
 .segmento button[aria-pressed='true'] {
   background: linear-gradient(180deg, #fff, rgba(255,244,242,.88));
@@ -1138,7 +1138,7 @@ a.boton-wa, a.link-wa {
 .tarjeta-servicio { border-radius: 22px; }
 button.zona { border-radius: 26px; }
 .tarjeta-servicio[aria-pressed='true'], button.zona[aria-expanded='true'] {
-  background: linear-gradient(145deg, rgba(255,232,235,.94), rgba(255,250,248,.78));
+  background: linear-gradient(145deg, rgba(251,238,237,.94), rgba(255,255,255,.80));
   color: var(--cacao);
   border: 2px solid var(--rosa-spa);
 }
@@ -1177,7 +1177,7 @@ form.tarjeta:not(body.en-acceso form.tarjeta), main > form.lista, .zona-peligro 
 }
 main > form.lista { padding: 16px; border-radius: var(--radio-lg); }
 .calendario button { background: transparent; border-color: transparent; box-shadow: none; border-radius: 999px; }
-.calendario button:not(:disabled):not([aria-pressed='true']) { background: rgba(248,229,224,.55); }
+.calendario button:not(:disabled):not([aria-pressed='true']) { background: rgba(236,226,222,.55); }
 .calendario button.marcado::after { background: var(--rosa-spa); }
 .rejilla { margin: 0; border-radius: 20px; }
 .rejilla-titulos { background: rgba(255,252,251,.94); border-radius: 20px 20px 0 0; top: calc(78px + env(safe-area-inset-top)); }
@@ -1192,7 +1192,7 @@ button.evento { border-radius: 10px; box-shadow: 0 2px 8px rgba(47,18,12,.12); }
 .pestanas { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 500px; margin: 0 auto; padding: 6px; gap: 2px; border-radius: 999px; }
 .pestanas button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; border: 0; border-radius: 999px; background: transparent; box-shadow: none; font-size: 11px; color: var(--suave); }
 .pestanas button[aria-pressed='true'] {
-  background: linear-gradient(180deg, rgba(255,255,255,.96), rgba(255,228,230,.88));
+  background: linear-gradient(180deg, #fff, rgba(250,240,238,.90));
   color: var(--rosa-spa-oscuro);
   box-shadow: var(--filo), 0 4px 12px rgba(122,52,56,.18);
 }
