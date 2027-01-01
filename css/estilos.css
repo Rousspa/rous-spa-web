@@ -1226,3 +1226,30 @@ body.con-pestanas:has(#nueva-version) #aviso { bottom: calc(154px + env(safe-are
   body::before { display: none !important; }
   .tarjeta, details, .rejilla, main > form.lista { background: #fff !important; box-shadow: none !important; backdrop-filter: none !important; }
 }
+
+/* Revisión 029 */
+/* 1. Filo cálido para que botones y selectores se distingan sobre tarjetas claras */
+button, a.boton, main > a:not(.boton):not(.link-wa) { border-color: rgba(150,104,92,.38); }
+main > a:not(.boton):not(.link-wa) { border: 1px solid rgba(150,104,92,.38); }
+a.boton-wa, a.link-wa { border-color: rgba(38,92,59,.28); }
+button.principal, button[aria-pressed='true'], .calendario button[aria-pressed='true'] { border-color: rgba(255,255,255,.48); }
+.tarjeta-servicio[aria-pressed='true'], button.zona.con, button.zona[aria-expanded='true'] { border-color: var(--rosa-spa); }
+button.peligro-suave { border-color: var(--err-bd); }
+.calendario button, .pestanas button, .segmento button, button.discreto, .enlace-borrar { border-color: transparent; }
+.segmento { border-color: rgba(150,104,92,.28); background: rgba(236,226,222,.55); }
+/* 2. El título de la cápsula va en una sola línea: si crece, tapa los días de la agenda */
+header .titulo, header .titulo small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header .titulo { font-size: clamp(17px, 5.4vw, 22px); }
+/* 3. El contador de citas queda dentro del círculo del día */
+.calendario button small { top: 2px; left: 0; right: 0; text-align: center; font-size: 9.5px; line-height: 1; opacity: 1; }
+/* 4. Menos trabajo para celulares modestos: menos desenfoques y sombras */
+:root {
+  --filo: inset 0 1.5px 0 rgba(255,255,255,.98), inset 0 -1.5px 0 rgba(196,133,105,.24), 0 0 0 .5px rgba(96,66,60,.18);
+  --flota: 0 8px 20px -8px rgba(82,56,50,.18);
+  --desenfoque-lente: blur(14px) saturate(140%);
+}
+.segmento { -webkit-backdrop-filter: none; backdrop-filter: none; }
+button, a.boton, a.link-wa { box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 2px 7px rgba(82,56,50,.12); }
+button.principal, button[aria-pressed='true'], .calendario button[aria-pressed='true'] { box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 6px 14px -5px rgba(153,57,71,.4); }
+button.principal:disabled, .calendario button:not([aria-pressed='true']), .pestanas button:not([aria-pressed='true']), .segmento button:not([aria-pressed='true']), button.discreto, .enlace-borrar { box-shadow: none; }
+.tarjeta-servicio, button.zona, button.tarjeta { box-shadow: var(--filo), var(--flota); }
